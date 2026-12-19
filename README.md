@@ -2,6 +2,8 @@
 
 输入 GitHub 仓库网址，生成可搜索的离线函数地图。可信本地 Python 项目还可以记录实际执行事件。无需模型密钥。
 
+[查看实施计划与验收清单](docs/IMPLEMENTATION_PLAN.md) · V0.1 现状、V0.5 课设目标及后续版本
+
 ## 快速开始
 
 使用 Python 3.12 和 Git。在项目根目录的 PowerShell 运行以下命令。
