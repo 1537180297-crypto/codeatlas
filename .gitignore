@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.log
+.env*
+atlas.json
+atlas.html
+*.pyc
+reports/
