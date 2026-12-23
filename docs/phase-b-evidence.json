@@ -1,0 +1,436 @@
+{
+  "languages": {
+    "java": 1,
+    "typescript": 2,
+    "javascript": 2,
+    "python": 2,
+    "c": 1,
+    "cpp": 1
+  },
+  "warnings": [
+    "broken.py: partial parse"
+  ],
+  "bindings": [
+    {
+      "site_id": "calls.py:10:9-10:18",
+      "caller_id": null,
+      "file": "calls.py",
+      "language": "python",
+      "phase": "definition",
+      "defining": "calls.py:10:1",
+      "callee": "default",
+      "expression": "default()",
+      "line": 10,
+      "column": 9,
+      "end": 10,
+      "end_column": 18,
+      "candidates": [
+        "calls.py:7:1"
+      ],
+      "evidence": "同文件作用域内定义",
+      "status": "resolved"
+    },
+    {
+      "site_id": "calls.py:14:5-14:17",
+      "caller_id": "calls.py:13:1",
+      "file": "calls.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "other.save",
+      "expression": "other.save()",
+      "line": 14,
+      "column": 5,
+      "end": 14,
+      "end_column": 17,
+      "candidates": [
+        "helpers.py:1:1"
+      ],
+      "evidence": "显式导入 helpers (L2)",
+      "status": "resolved"
+    },
+    {
+      "site_id": "calls.py:15:5-15:14",
+      "caller_id": "calls.py:13:1",
+      "file": "calls.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "persist",
+      "expression": "persist()",
+      "line": 15,
+      "column": 5,
+      "end": 15,
+      "end_column": 14,
+      "candidates": [
+        "helpers.py:1:1"
+      ],
+      "evidence": "显式导入 helpers (L1)",
+      "status": "resolved"
+    },
+    {
+      "site_id": "calls.py:16:5-16:15",
+      "caller_id": "calls.py:13:1",
+      "file": "calls.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "obj.save",
+      "expression": "obj.save()",
+      "line": 16,
+      "column": 5,
+      "end": 16,
+      "end_column": 15,
+      "candidates": [],
+      "evidence": "形参或局部赋值，运行时目标未知",
+      "status": "unknown"
+    },
+    {
+      "site_id": "calls.py:17:5-17:15",
+      "caller_id": "calls.py:13:1",
+      "file": "calls.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "callback",
+      "expression": "callback()",
+      "line": 17,
+      "column": 5,
+      "end": 17,
+      "end_column": 15,
+      "candidates": [],
+      "evidence": "形参或局部赋值，运行时目标未知",
+      "status": "unknown"
+    },
+    {
+      "site_id": "calls.py:18:5-18:14",
+      "caller_id": "calls.py:13:1",
+      "file": "calls.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "missing",
+      "expression": "missing()",
+      "line": 18,
+      "column": 5,
+      "end": 18,
+      "end_column": 14,
+      "candidates": [
+        "helpers.py:2:1",
+        "unrelated.py:2:1"
+      ],
+      "evidence": "仅同名，缺少引用依据",
+      "status": "candidate"
+    },
+    {
+      "site_id": "calls.py:19:12-19:15",
+      "caller_id": "calls.py:13:1",
+      "file": "calls.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "f",
+      "expression": "f()",
+      "line": 19,
+      "column": 12,
+      "end": 19,
+      "end_column": 15,
+      "candidates": [
+        "calls.py:10:1"
+      ],
+      "evidence": "同文件作用域内定义",
+      "status": "resolved"
+    }
+  ],
+  "price_sites": [
+    {
+      "site_id": "main.py:10:12-10:20",
+      "caller_id": "main.py:9:1",
+      "file": "main.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "price",
+      "expression": "price(3)",
+      "line": 10,
+      "column": 12,
+      "end": 10,
+      "end_column": 20,
+      "candidates": [
+        "main.py:5:1"
+      ],
+      "evidence": "同文件作用域内定义",
+      "status": "resolved"
+    },
+    {
+      "site_id": "main.py:10:23-10:31",
+      "caller_id": "main.py:9:1",
+      "file": "main.py",
+      "language": "python",
+      "phase": "body",
+      "defining": null,
+      "callee": "price",
+      "expression": "price(3)",
+      "line": 10,
+      "column": 23,
+      "end": 10,
+      "end_column": 31,
+      "candidates": [
+        "main.py:5:1"
+      ],
+      "evidence": "同文件作用域内定义",
+      "status": "resolved"
+    }
+  ],
+  "demo_events": [
+    {
+      "event": "call",
+      "node": "main.py:9:1",
+      "caller": null,
+      "line": 9
+    },
+    {
+      "event": "call",
+      "node": "main.py:5:1",
+      "caller": "main.py:9:1",
+      "line": 4
+    },
+    {
+      "event": "return",
+      "node": "main.py:5:1",
+      "caller": "main.py:9:1",
+      "line": 6
+    },
+    {
+      "event": "return",
+      "node": "main.py:9:1",
+      "caller": null,
+      "line": 10
+    }
+  ],
+  "click": {
+    "source": "https://github.com/pallets/click",
+    "revision": "b2e30a175449cfda909ee4fbf4a29a6a071cad53",
+    "question": "为什么加上帮助选项就提前退出",
+    "expected": [
+      [
+        "入口",
+        "src/click/core.py",
+        1489
+      ],
+      [
+        "参数解析",
+        "src/click/core.py",
+        1300
+      ],
+      [
+        "参数",
+        "src/click/decorators.py",
+        567
+      ],
+      [
+        "回调登记",
+        "src/click/decorators.py",
+        573
+      ],
+      [
+        "关键判断",
+        "src/click/decorators.py",
+        562
+      ],
+      [
+        "结果候选",
+        "src/click/decorators.py",
+        563
+      ],
+      [
+        "结果候选",
+        "src/click/decorators.py",
+        564
+      ]
+    ],
+    "feature_id": "012e93a27646baaeba99",
+    "steps": [
+      {
+        "file": "tests/test_options.py",
+        "line": 579,
+        "role": "测试输入",
+        "node": "tests/test_options.py:572:1"
+      },
+      {
+        "file": "src/click/core.py",
+        "line": 1489,
+        "role": "入口",
+        "node": "src/click/core.py:1422:5",
+        "site_id": "src/click/core.py:1489:22-1489:65"
+      },
+      {
+        "file": "src/click/core.py",
+        "line": 1300,
+        "role": "参数解析",
+        "node": "src/click/core.py:1266:5",
+        "site_id": "src/click/core.py:1300:13-1300:39"
+      },
+      {
+        "file": "src/click/core.py",
+        "line": 1310,
+        "role": "静态引用",
+        "node": "src/click/core.py:1303:5",
+        "site_id": "src/click/core.py:1310:62-1310:82"
+      },
+      {
+        "file": "src/click/core.py",
+        "line": 1101,
+        "role": "静态引用",
+        "node": "src/click/core.py:1099:5",
+        "site_id": "src/click/core.py:1101:23-1101:48"
+      },
+      {
+        "file": "src/click/core.py",
+        "line": 1173,
+        "role": "静态引用",
+        "node": "src/click/core.py:1151:5",
+        "site_id": "src/click/core.py:1173:13-1173:44"
+      },
+      {
+        "file": "src/click/decorators.py",
+        "line": 567,
+        "role": "参数",
+        "node": "src/click/decorators.py:551:1"
+      },
+      {
+        "file": "src/click/decorators.py",
+        "line": 573,
+        "role": "回调登记",
+        "node": "src/click/decorators.py:551:1"
+      },
+      {
+        "file": "src/click/decorators.py",
+        "line": 562,
+        "role": "关键判断",
+        "node": "src/click/decorators.py:560:5"
+      },
+      {
+        "file": "src/click/decorators.py",
+        "line": 563,
+        "role": "结果候选",
+        "node": "src/click/decorators.py:560:5"
+      },
+      {
+        "file": "src/click/decorators.py",
+        "line": 564,
+        "role": "结果候选",
+        "node": "src/click/decorators.py:560:5"
+      },
+      {
+        "file": "tests/test_options.py",
+        "line": 580,
+        "role": "断言",
+        "node": "tests/test_options.py:572:1"
+      }
+    ],
+    "runs": [
+      {
+        "run": {
+          "run_id": "a68195f7ad4a47fc92c80c9af26ca694",
+          "snapshot_id": "https://github.com/pallets/click.git@b2e30a175449cfda909ee4fbf4a29a6a071cad53",
+          "scenario_id": "a68195f7ad4a47fc92c80c9af26ca694/1",
+          "status": "passed",
+          "truncated": false,
+          "exit_code": 0,
+          "scope": "sys.monitoring · 测试函数及其调用期间的项目主线程，不含收集、其他线程及子进程",
+          "framework": "pytest",
+          "test_id": "tests/test_arguments.py::test_when_argument_decorator_is_used_multiple_times_cls_is_preserved",
+          "project": ".",
+          "line": 581,
+          "environment_id": "sha256:35b194247075590954a59b9d3fd4990d9d1ac199633218bc68cca81779d738ca",
+          "policy": [
+            "--runtime=runsc",
+            "--network=none",
+            "--user=65534:65534",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--cpus=1",
+            "--memory=1g",
+            "--pids-limit=64",
+            "--ulimit=nproc=64",
+            "--log-driver=none",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"
+          ],
+          "seconds": 30,
+          "python": "3.12.16",
+          "pytest": "8.4.2",
+          "kernel": "4.19.0-gvisor",
+          "checks": {
+            "gvisor": true,
+            "python": true,
+            "network": true,
+            "uid": true,
+            "privileges": true,
+            "credentials": true,
+            "readonly": true,
+            "temporary": true
+          },
+          "removed": true
+        },
+        "count": 249,
+        "unmatched": 4,
+        "target_events": []
+      },
+      {
+        "run": {
+          "run_id": "8f63a8a1fea247c5871e40588e94dd5d",
+          "snapshot_id": "https://github.com/pallets/click.git@b2e30a175449cfda909ee4fbf4a29a6a071cad53",
+          "scenario_id": "8f63a8a1fea247c5871e40588e94dd5d/1",
+          "status": "passed",
+          "truncated": false,
+          "exit_code": 0,
+          "scope": "sys.monitoring · 测试函数及其调用期间的项目主线程，不含收集、其他线程及子进程",
+          "framework": "pytest",
+          "test_id": "tests/test_options.py::test_multiple_default_help",
+          "project": ".",
+          "line": 572,
+          "feature_id": "012e93a27646baaeba99",
+          "trigger": "--help",
+          "environment_id": "sha256:35b194247075590954a59b9d3fd4990d9d1ac199633218bc68cca81779d738ca",
+          "policy": [
+            "--runtime=runsc",
+            "--network=none",
+            "--user=65534:65534",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--cpus=1",
+            "--memory=1g",
+            "--pids-limit=64",
+            "--ulimit=nproc=64",
+            "--log-driver=none",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"
+          ],
+          "seconds": 30,
+          "python": "3.12.16",
+          "pytest": "8.4.2",
+          "kernel": "4.19.0-gvisor",
+          "checks": {
+            "gvisor": true,
+            "python": true,
+            "network": true,
+            "uid": true,
+            "privileges": true,
+            "credentials": true,
+            "readonly": true,
+            "temporary": true
+          },
+          "removed": true
+        },
+        "count": 2704,
+        "unmatched": 100,
+        "target_events": [
+          2544
+        ]
+      }
+    ],
+    "repeat": "复用同版、同环境和策略的记录，已观测到目标行。"
+  }
+}
