@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from atlas import analyze, github, HERE
 from report import export, render
+from coverage_check import check_feature
 
 STORE = HERE / 'reports' / 'web'
 ADDRESS = '127.0.0.1:8765'
@@ -58,16 +59,29 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
+        check = re.fullmatch(r'/report/([a-z0-9-]{1,48})/check', self.path)
         if (self.headers.get('Host') != ADDRESS or self.headers.get('Origin') != 'http://' + ADDRESS
-                or self.path != '/import' or self.headers.get('Content-Type') != 'application/json'):
+                or (self.path != '/import' and not check)
+                or self.headers.get('Content-Type') != 'application/json'):
             return self.send_error(403)
         if not BUSY.acquire(False):
-            return self.send({'error': '已有导入正在进行'}, status=409)
+            return self.send({'error': '已有导入或补选正在进行，请稍后重试'}, status=409)
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= 512:
                 raise ValueError('链接过长或为空')
             source = json.loads(self.rfile.read(size))
+            if check:
+                key = check[1]
+                page = STORE/key/'atlas.json'
+                if not page.is_file() or not isinstance(source, str):
+                    raise ValueError('报告或功能编号无效')
+                graph = json.loads(page.read_bytes())
+                before = len(graph['runs'])
+                note = check_feature(graph, source)
+                if len(graph['runs']) > before:
+                    publish(key, graph)
+                return self.send(dict(note=note, runs=graph['runs'], events=graph['events']))
             if not isinstance(source, str):
                 raise ValueError('请输入 GitHub 仓库根链接')
             github(source)

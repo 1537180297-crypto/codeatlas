@@ -52,7 +52,7 @@ def analyze(source, entry=None, *, revision=None, static=False, on_snapshot=None
 
 
 def main():
-    cli = argparse.ArgumentParser(description='CodeAtlas · A 阶段')
+    cli = argparse.ArgumentParser(description='CodeAtlas · B 阶段')
     cli.add_argument('source', help='GitHub URL 或本地项目目录')
     cli.add_argument('--trace-trusted', metavar='ENTRY', help='在本机执行可信 Python 脚本，无沙箱')
     cli.add_argument('--out', default='.')

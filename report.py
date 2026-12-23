@@ -6,9 +6,10 @@ from uuid import uuid4
 
 def render(data):
     template = Path(__file__).with_name('viewer.html').read_text('utf8')
+    script = Path(__file__).with_name('viewer.js').read_text('utf8')
     # 每个报告都携带独立源码。序列化为字符串，避免特殊文件名变成 JS 原型属性。
     safe = json.dumps(data, ensure_ascii=False).replace('<', r'\u003c')
-    return template.replace('__DATA__', safe)
+    return template.replace('__VIEWER__', script).replace('__DATA__', safe)
 
 
 def export(graph, out):

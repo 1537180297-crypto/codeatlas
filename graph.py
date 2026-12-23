@@ -3,6 +3,8 @@ from functools import cache
 from importlib import import_module
 from tree_sitter import Language, Parser
 
+from bindings import Bindings, imports
+
 LANG = {'.py': 'python', '.js': 'javascript', '.jsx': 'javascript',
         '.mjs': 'javascript', '.cjs': 'javascript', '.ts': 'typescript',
         '.tsx': 'tsx', '.java': 'java', '.c': 'c', '.h': 'c',
@@ -54,10 +56,78 @@ def qualified_name(item, label):
     return '.'.join(reversed(parts))
 
 
+def position(item):
+    return dict(line=item.start_point.row + 1, column=item.start_point.column + 1,
+                end=item.end_point.row + 1, end_column=item.end_point.column + 1)
+
+
+def export_name(item, label):
+    parent = item.parent
+    if parent.type in ('lexical_declaration', 'variable_declaration'):
+        parent = parent.parent
+    if parent and parent.type == 'export_statement':
+        return 'default' if any(c.type == 'default' for c in parent.children) else label
+
+
+def parameters(item):
+    params = field(item, 'parameters')
+    if params:
+        for param in params.named_children:
+            name = field(param, 'name') or field(param, 'pattern') or param
+            if name.type != 'identifier' and name.named_children:
+                name = name.named_children[0]
+            if name.type == 'identifier':
+                yield name.text.decode()
+
+
+def collect(tree, rel, lang, nodes, sites, refs, shadow):
+    # 默认参数在外层作用域求值。独立保存被定义者，避免误画函数体调用边。
+    stack = [(tree.root_node, None, None)]
+    while stack:
+        item, owner, defining = stack.pop()
+        name = definition(item)
+        outer = owner
+        if name:
+            label = name.text.decode()
+            owner = f'{rel}:{item.start_point.row + 1}:{item.start_point.column + 1}'
+            start = item.parent if item.parent.type == 'decorated_definition' else item
+            node = dict(id=owner, name=label, file=rel, language=lang, parent=outer,
+                        qualname=qualified_name(item, label) if lang == 'python' else label,
+                        first=start.start_point.row + 1, **position(item))
+            if lang in ('javascript', 'typescript', 'tsx') and (key := export_name(item, label)):
+                node['export'] = key
+            nodes.append(node)
+            param_owner = field(item, 'value') if item.type == 'variable_declarator' else item
+            if lang in ('python', 'javascript', 'typescript', 'tsx'):
+                shadow.update((rel, owner, p) for p in parameters(param_owner))
+        if item.type in ('import_statement', 'import_from_statement'):
+            for local, mod, symbol in imports(item, lang):
+                refs[rel, owner, local].append((mod, symbol, item.start_point.row + 1))
+        if item.type in ('assignment', 'assignment_expression', 'variable_declarator') and not name:
+            lhs = field(item, 'left') or field(item, 'name')
+            if lhs and lhs.type == 'identifier':
+                shadow.add((rel, owner, lhs.text.decode()))
+        if item.type in ('call', 'call_expression', 'method_invocation'):
+            target = field(item, 'function') or field(item, 'name')
+            if target:
+                obj = field(item, 'object')
+                callee = (obj.text.decode() + '.' if obj else '') + target.text.decode()
+                pos = position(item)
+                key = f"{rel}:{pos['line']}:{pos['column']}-{pos['end']}:{pos['end_column']}"
+                sites.append(dict(site_id=key, caller_id=owner, file=rel, language=lang,
+                                  phase='definition' if defining else 'body' if owner else 'module',
+                                  defining=defining, callee=callee, expression=item.text.decode(), **pos))
+        for child in reversed(item.named_children):
+            if lang == 'python' and name and child != field(item, 'body'):
+                stack.append((child, outer, owner))
+            else:
+                stack.append((child, owner, defining))
+
+
 def scan(root, sources=None, skipped=None):
-    nodes, calls, warnings = [], [], []
-    names = defaultdict(list)
-    counts = Counter()
+    nodes, sites, warnings = [], [], []
+    refs, shadow = defaultdict(list), set()
+    counts, analysis = Counter(), {}
     for directory, dirs, files in root.walk():
         dirs[:] = sorted(d for d in dirs if d not in SKIP and not (directory/d).is_junction())
         for filename in sorted(files):
@@ -80,36 +150,12 @@ def scan(root, sources=None, skipped=None):
                 continue
             counts['typescript' if lang == 'tsx' else lang] += 1
             tree = parser(lang).parse(data)
+            analysis[rel] = ('基础解析与显式导入' if lang in ('python', 'javascript', 'typescript', 'tsx')
+                             else '基础解析 · 文件内关系')
             if tree.root_node.has_error:
                 warnings.append(rel + ': partial parse')
-            stack = [(tree.root_node, None)]
-            while stack:
-                item, owner = stack.pop()
-                name = definition(item)
-                line = item.start_point.row + 1
-                if name:
-                    label = name.text.decode()
-                    owner = f'{rel}:{line}:{item.start_point.column + 1}'
-                    start = item.parent if item.parent.type == 'decorated_definition' else item
-                    nodes.append(dict(id=owner, name=label, file=rel, language=lang,
-                                      qualname=qualified_name(item, label) if lang == 'python' else label,
-                                      column=item.start_point.column + 1,
-                                      end_column=item.end_point.column + 1,
-                                      line=line, first=start.start_point.row + 1,
-                                      end=item.end_point.row + 1))
-                    names[lang, label].append(nodes[-1])
-                if owner and item.type in ('call', 'call_expression', 'method_invocation'):
-                    target = field(item, 'function') or field(item, 'name')
-                    if target:
-                        leaf = (field(target, 'attribute') or field(target, 'property')
-                                or field(target, 'field') or field(target, 'name') or target)
-                        calls.append((owner, rel, lang, leaf.text.decode(), line))
-                stack.extend((child, owner) for child in reversed(item.named_children))
-    edges = []
-    for owner, rel, lang, name, line in calls:
-        options = names.get((lang, name), [])
-        local = [n for n in options if n['file'] == rel]
-        candidates = local or options
-        if len(candidates) == 1:
-            edges.append(dict(source=owner, target=candidates[0]['id'], line=line))
-    return dict(languages=counts, nodes=nodes, edges=edges, events=[], warnings=warnings)
+                analysis[rel] = '解析不完整 · 语法树存在错误，仅显示可识别部分'
+            collect(tree, rel, lang, nodes, sites, refs, shadow)
+    edges = Bindings(nodes, analysis).link(sites, refs, shadow)
+    return dict(languages=counts, nodes=nodes, sites=sites, edges=edges, analysis=analysis,
+                events=[], warnings=warnings)

@@ -7,7 +7,7 @@ from threading import Thread
 from uuid import uuid4
 
 from events import decode
-from selection import choose
+from selection import candidates, choose
 from snapshot import inventory
 
 IMAGE = 'codeatlas-runner:a2'
@@ -54,6 +54,13 @@ def capture(args):
     return code, bytes(data[:MAX_OUTPUT]), len(data) > MAX_OUTPUT
 
 
+def image_id():
+    image = output([*linux(), 'docker', 'image', 'inspect', '--format', '{{.Id}}', IMAGE])
+    if not re.fullmatch('sha256:[0-9a-f]{64}', image):
+        raise ValueError('无法核实隔离镜像')
+    return image
+
+
 def execute(root, graph, run):
     run['reason'] = 'Docker 或 gVisor (runsc) 不可用'
     prefix = linux()
@@ -67,9 +74,7 @@ def execute(root, graph, run):
         run['reason'] = '未确认内存、进程或 CPU 配额支持'
         return
     run['reason'] = '缺少固定镜像 ' + IMAGE
-    image = output(docker + ['image', 'inspect', '--format', '{{.Id}}', IMAGE])
-    if not re.fullmatch('sha256:[0-9a-f]{64}', image):
-        return
+    image = image_id()
     run.update(environment_id=image, policy=POLICY, seconds=TIMEOUT,
                reason='无法创建只读隔离环境')
     path = output(prefix + ['wslpath', '-a', str(root)]) if prefix else str(root)
@@ -110,12 +115,18 @@ def execute(root, graph, run):
 def replay(root, graph, enabled=True):
     if graph['runs'] or graph['events']:
         raise ValueError('禁止叠加其他运行的记录')
-    test = choose(graph)
+    graph['execution_enabled'] = enabled
+    run_test(root, graph, choose(graph), enabled=enabled)
+
+
+def run_test(root, graph, test, *, enabled=True, feature=None):
     key = uuid4().hex
     run = dict(run_id=key, snapshot_id=graph['snapshot_id'], scenario_id=key + '/1',
                status='not_run', truncated=False, exit_code=None,
                scope='sys.monitoring · 测试函数及其调用期间的项目主线程，不含收集、其他线程及子进程',
                **(test or {}))
+    if feature:
+        run.update(feature_id=feature['feature_id'], trigger=feature['trigger'])
     graph['runs'].append(run)
     if not enabled or not test:
         run['reason'] = '已停用隔离执行' if not enabled else '未发现可定位的同步测试'
@@ -126,11 +137,11 @@ def replay(root, graph, enabled=True):
     # 重新核对挂载目录，不信任外部提供的测试编号或文件位置。
     sources, files, deps, _ = inventory(root, '://' in graph['source'])
     if (files != graph['files'] or sources != graph['sources'] or deps != graph['dependencies']
-            or choose(dict(sources=sources, files=files)) != test):
+            or test not in (t for _, t in candidates(dict(sources=sources, files=files)))):
         run['reason'] = '快照已变化，请重新导入'
         return
     try:
         execute(root, graph, run)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         # 保留最近一个准备步骤的失败原因，绝不在宿主机重试。
         return

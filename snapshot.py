@@ -9,6 +9,7 @@ from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
 from graph import LANG, SKIP, scan
+from features import index_features
 
 MAX_SIZE = 64 * 1024**2
 MANIFESTS = {'pyproject.toml', 'setup.cfg', 'setup.py', 'Pipfile', 'poetry.lock',
@@ -133,4 +134,5 @@ def snapshot(root, source, revision=None, skipped=None):
     graph.update(source=source, revision=version, snapshot_id=(github(source) if revision else 'local')
                  + '@' + version, files=files, sources=sources, dependencies=deps,
                  skipped=skipped, runs=[])
+    index_features(graph)
     return graph

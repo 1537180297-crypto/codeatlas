@@ -1,0 +1,61 @@
+"""选择功能时仅补查一次，保留原运行和每个场景的边界。"""
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+import runner
+from selection import candidates
+from snapshot import download, github
+
+
+def observations(graph, run, target):
+    if not target or run['snapshot_id'] != graph['snapshot_id']:
+        return []
+    return [e['seq'] for e in graph['events']
+            if e.get('run_id') == run['run_id'] and e.get('scenario_id') == run['scenario_id']
+            and e.get('node') and e['node'] == target['node'] and e['file'] == target['file']
+            and e['line'] == target['line'] and e['event'] == 'line']
+
+
+def compatible(graph, run, tests, image):
+    test = tests.get(run.get('test_id'))
+    return (test and run['snapshot_id'] == graph['snapshot_id']
+            and all(run.get(k) == v for k, v in test.items())
+            and run.get('environment_id') == image and run.get('policy') == runner.POLICY
+            and run.get('seconds') == runner.TIMEOUT)
+
+
+def check_feature(graph, feature_id):
+    feature = next((f for f in graph.get('features', []) if f['feature_id'] == feature_id), None)
+    if not feature or feature['snapshot_id'] != graph['snapshot_id']:
+        raise ValueError('未找到当前快照的功能')
+    if not feature['target']:
+        return '缺少可唯一核对的目标行，未补选。'
+    if not graph.get('execution_enabled') or not graph['runs']:
+        return '本报告未开启隔离测试，保留静态证据。'
+    if not graph['source'].startswith('https://github.com/'):
+        return '本地报告仅核对已有记录。'
+    if graph['snapshot_id'] != github(graph['source']) + '@' + graph['revision']:
+        raise ValueError('快照版本不一致')
+    tests = {t['test_id']: t for _, t in candidates(graph)}
+    try:
+        image = runner.image_id()
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return '无法核实当前隔离镜像，未复用或补选。'
+    used = set()
+    for run in graph['runs']:
+        if compatible(graph, run, tests, image):
+            used.add(run['test_id'])
+            if observations(graph, run, feature['target']):
+                return '复用同版、同环境和策略的记录，已观测到目标行。'
+    if any(r.get('feature_id') for r in graph['runs']):
+        return '本报告的一次补选预算已用完，当前环境下未观测到目标行。'
+    test = next((tests[tid] for tid in feature['test_ids'] if tid in tests and tid not in used), None)
+    if not test:
+        return '未观测到目标行，没有其他可定位的相关同步测试。'
+    # 重新取固定提交，避免把网页传入的路径或不完整的文本快照作为挂载目录。
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp) / 'repo'
+        download(graph['source'], graph['revision'], root)
+        runner.run_test(root, graph, test, feature=feature)
+    return '按触发词与测试输入或名称的关联补选 1 例，已用完本报告的补选预算。'

@@ -17,11 +17,11 @@ small{display:block;color:#61768b;font-weight:400;font-size:13px}
 em{font-style:normal;font-size:14px;color:#914f10}.passed{color:#007365}article a:last-child{font-size:13px;color:#577185}
 @media(max-width:560px){form{align-items:stretch;flex-direction:column}article{padding:12px}header span{display:none}}
 </style>
-<header><div><b>CodeAtlas</b><span>本地工作区　/　A 阶段</span>
-<h1>从 GitHub 仓库查看源码与测试</h1>
+<header><div><b>CodeAtlas</b><span>本地工作区　/　B 阶段</span>
+<h1>从使用现象找到源码与测试</h1>
 <form><input aria-label="公开仓库根链接" required placeholder="https://github.com/benjaminp/six" autocomplete="off">
 <button>导入仓库</button></form>
-<p>自动锁定提交。符合条件时在隔离环境运行一个 Python 测试，未执行时仍可阅读源码。</p>
+<p>自动锁定提交并索引用法和实现。符合条件时先隔离运行一个 Python 测试，选择功能后最多再补选一个。</p>
 <p role="status" id="note"></p></div></header>
 <main><h2>历史报告</h2><div id="history"></div></main>
 <script>
