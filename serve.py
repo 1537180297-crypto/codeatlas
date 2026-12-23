@@ -17,8 +17,10 @@ BUSY = Lock()
 def publish(key, graph):
     out = STORE/key
     export(graph, out)
-    run = next(iter(graph['runs']), {})
-    summary = dict(key=key, label=graph.get('sample', graph['source'].removeprefix('https://github.com/')),
+    runs = graph['runs']
+    run = runs[-1] if runs else {}
+    label = graph.get('label') or graph.get('sample') or graph['source'].removeprefix('https://github.com/')
+    summary = dict(key=key, label=label, run_count=len(runs),
                    revision=graph['revision'], status=run.get('status', 'static'),
                    framework=run.get('framework'), count=len(graph['events']),
                    run_id=run.get('run_id'), truncated=run.get('truncated'))

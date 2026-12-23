@@ -22,6 +22,10 @@ form button{background:#006c60;color:white;text-align:center;font-weight:650;wid
 nav{display:flex;gap:5px;margin-bottom:12px}nav button{text-align:center;font-size:14px;padding:8px 2px}
 #steps,#evidence,#list,#events,#links,#entries{max-height:48vh;overflow:auto}
 #steps,#events,#list{max-height:64vh}aside button,#links button{font-size:14px}
+#observed,#more{margin-top:10px}#chain,#extra{max-height:34vh;overflow:auto}
+#chain button{border-left:3px solid #15816f}
+#summary{margin:7px 0;color:#006459;font-size:14px}
+#components{margin:5px 0;color:#006459}
 #steps button{background:white;border-left:2px solid #bfd4e7;border-radius:0;margin:0;text-align:left}
 #steps button:hover,#steps button.active{background:#e2f6f1;border-left-color:#117f70}
 #steps button small{font-family:Consolas,monospace;margin-top:3px}#gaps{font-size:13px;margin:10px 0}
@@ -43,7 +47,7 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <article id="overview">
 <button id="purpose" hidden></button><div id="stats"></div>
 <details><summary>项目目录、入口与分析范围</summary>
-<div id="directories"></div><div id="entries"></div><pre id="manifest"></pre></details>
+<div id="directories"></div><div id="components"></div><div id="entries"></div><pre id="manifest"></pre></details>
 <details id="warn"><summary></summary><pre></pre></details>
 <form id="find"><input id="question" aria-label="描述想了解的现象" maxlength="300" placeholder="描述现象，例如「为什么加上帮助选项就提前退出」" autocomplete="off">
 <button>查找行为</button></form>
@@ -53,7 +57,10 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <aside><nav><button data-view="route">功能路线</button><button data-view="search">源码检索</button><button data-view="trace">运行事件</button></nav>
 <div id="route">
 <strong id="title">从上方选择一个功能</strong><small id="intro">阅读顺序仅供定位，点击步骤可查原文。</small>
-<div id="steps"></div><div id="gaps"></div>
+<div id="steps"></div>
+<details id="more" hidden><summary>展开中间引用、参数和测试断言</summary><div id="extra"></div></details>
+<details id="observed" hidden><summary>本次实际调用链</summary><div id="chain"></div></details>
+<div id="gaps"></div>
 <details id="refs" hidden><summary>触发词的其他出处</summary><div id="evidence"></div></details>
 </div>
 <div id="search" hidden><input id="filter" placeholder="搜索函数、路径或全文" aria-label="搜索函数、路径或全文"><div id="list"></div></div>
@@ -61,7 +68,7 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 </aside>
 <div style="min-width:0">
 <article>
-<h2 id="name"></h2><small id="position"></small><div id="candidates"></div>
+<h2 id="name"></h2><small id="position"></small><div id="summary" role="status"></div><div id="candidates"></div>
 <select id="files" aria-label="快照文件"></select><pre id="code"></pre>
 <details id="relationships" open><summary>定义与静态调用关系</summary><div id="links"></div></details>
 </article>

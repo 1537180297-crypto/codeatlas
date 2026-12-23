@@ -35,9 +35,10 @@ async function refresh(){
   const box=document.createElement('article'),a=document.createElement('a'),status=document.createElement('em'),
   info=document.createElement('small'),json=document.createElement('a');
   a.href='/report/'+r.key+'/atlas.html';a.textContent=r.label;
-  info.textContent=[r.revision.slice(0,12),r.framework,r.count+' 条事件',r.run_id&&'运行 '+r.run_id.slice(0,8)].filter(Boolean).join('　');
+  info.textContent=[r.revision.slice(0,12),r.framework,r.run_count>1&&r.run_count+' 次运行',r.count+' 条事件',
+    r.run_id&&(r.run_count>1?'最近运行 ':'运行 ')+r.run_id.slice(0,8)].filter(Boolean).join('　');
   a.append(info);json.href='/report/'+r.key+'/atlas.json';json.textContent='JSON';json.download='atlas.json';
-  status.textContent=labels[r.status]+(r.truncated&&r.status!=='timeout'?' · 不完整':'');status.className=r.status;
+  status.textContent=(r.run_count>1?'最近一次 · ':'')+labels[r.status]+(r.truncated&&r.status!=='timeout'?' · 不完整':'');status.className=r.status;
   box.append(a,status,json);list.append(box)
  }
 }

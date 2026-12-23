@@ -80,11 +80,15 @@ def parameters(item):
                 yield name.text.decode()
 
 
-def collect(tree, rel, lang, nodes, sites, refs, shadow):
+def collect(tree, rel, lang, nodes, sites, refs, shadow, notes):
     # 默认参数在外层作用域求值。独立保存被定义者，避免误画函数体调用边。
     stack = [(tree.root_node, None, None)]
     while stack:
         item, owner, defining = stack.pop()
+        if (item.type == 'comment' or
+                (lang == 'python' and item.type == 'string' and item.parent.type == 'expression_statement')):
+            for row in range(item.start_point.row, item.end_point.row + 1):
+                notes[row+1] = item.start_point.column if row == item.start_point.row else 0
         name = definition(item)
         outer = owner
         if name:
@@ -124,7 +128,7 @@ def collect(tree, rel, lang, nodes, sites, refs, shadow):
                 stack.append((child, owner, defining))
 
 
-def scan(root, sources=None, skipped=None):
+def scan(root, sources=None, skipped=None, *, notes=None):
     nodes, sites, warnings = [], [], []
     refs, shadow = defaultdict(list), set()
     counts, analysis = Counter(), {}
@@ -155,7 +159,10 @@ def scan(root, sources=None, skipped=None):
             if tree.root_node.has_error:
                 warnings.append(rel + ': partial parse')
                 analysis[rel] = '解析不完整 · 语法树存在错误，仅显示可识别部分'
-            collect(tree, rel, lang, nodes, sites, refs, shadow)
+            ignored = {}
+            collect(tree, rel, lang, nodes, sites, refs, shadow, ignored)
+            if notes is not None:
+                notes[rel] = ignored
     edges = Bindings(nodes, analysis).link(sites, refs, shadow)
     return dict(languages=counts, nodes=nodes, sites=sites, edges=edges, analysis=analysis,
                 events=[], warnings=warnings)

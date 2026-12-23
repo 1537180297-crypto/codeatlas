@@ -130,9 +130,10 @@ def snapshot(root, source, revision=None, skipped=None):
     for rel in sorted(files):
         digest.update(rel.encode() + b'\0' + files[rel]['sha256'].encode())
     version = revision or digest.hexdigest()
-    graph = scan(root, sources, skipped)
+    notes = {}
+    graph = scan(root, sources, skipped, notes=notes)
     graph.update(source=source, revision=version, snapshot_id=(github(source) if revision else 'local')
                  + '@' + version, files=files, sources=sources, dependencies=deps,
                  skipped=skipped, runs=[])
-    index_features(graph)
+    index_features(graph, notes)
     return graph

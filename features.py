@@ -39,7 +39,7 @@ def usage(text, kind):
     """用原文做触发词。纯断言保留出处，但不能充当实现。"""
     flags = set(OPTION.findall(text))
     if kind == '测试':
-        role = '断言' if ASSERT.search(text) else '测试输入'
+        role = '断言' if ASSERT.search(text) else '测试配置' if text.startswith('@') else '测试输入'
     elif kind != '实现':
         role = kind
     elif FAIL.search(text):
@@ -57,24 +57,29 @@ def usage(text, kind):
     if role in ('测试输入', '断言', '文案', '报错', '示例') and not text.startswith(('#', '//', '"""', "'''")):
         for match in QUOTED.finditer(text):
             value = match[2].strip()
-            if len(value) >= 2 and any(c.isalnum() for c in value):
+            if (len(value) >= 2 and any(c.isalnum() for c in value) and not value.startswith('\\')
+                    and value not in ('callback', 'is_flag', 'is_eager', 'expose_value', 'help')):
                 yield value, role
     if kind == '实现' and (m := re.search(r'>([^<>\n]{2,80})</', text)):
         yield m[1].strip(), '文案'
 
 
 def overview(graph, lines, kinds):
-    components = Counter()
+    directories, components = Counter(), Counter()
     for path in graph['files']:
         root, sep, _ = path.partition('/')
-        components[root + '/' if sep else '根目录'] += 1
+        directories[root + '/' if sep else '根目录'] += 1
+        if path in graph['analysis']:
+            parts = path.split('/')
+            component = '/'.join(parts[:2] if root in ('src', 'lib', 'packages') else parts[:1])
+            components[kinds[path], component] += 1
     purpose = None
     for path in sorted(lines, key=lambda f: (f.count('/'), f)):
         if kinds[path] != '说明':
             continue
         for i, raw in enumerate(lines[path][:80], 1):
             text = raw.strip()
-            if len(text) >= 10 and text[0].isalnum() and 'http' not in text:
+            if len(text) >= 6 and text[0].isalnum() and 'http' not in text:
                 purpose = ref(path, i, '项目说明')
                 break
         if purpose:
@@ -84,7 +89,9 @@ def overview(graph, lines, kinds):
     for site in graph['sites']:
         if site['phase'] == 'module' and site['status'] == 'resolved' and kinds[site['file']] == '实现':
             entries.append(ref(site['file'], site['line'], site['callee'] + '()'))
-    return dict(purpose=purpose, directories=components.most_common(), entries=entries)
+    return dict(purpose=purpose, directories=directories.most_common(), entries=entries,
+                components=[dict(role=role, path=path, count=count)
+                            for (role, path), count in components.most_common()])
 
 
 def entry_path(start, incoming, nodes, kinds):
@@ -102,7 +109,7 @@ def entry_path(start, incoming, nodes, kinds):
     return []
 
 
-def index_features(graph):
+def index_features(graph, notes):
     lines = {f: s.splitlines() for f, s in graph['sources'].items()}
     kinds = {f: category(f) for f in lines}
     graph['overview'] = overview(graph, lines, kinds)
@@ -118,7 +125,8 @@ def index_features(graph):
         outgoing[edge['source']].append(edge)
     refs, callbacks, test_refs, triggers = (defaultdict(list) for _ in range(4))
     test_nodes, inputs = {}, set()
-    for file, rows in lines.items():
+    for file in sorted(lines):
+        rows = lines[file]
         kind = kinds[file]
         if file not in graph['analysis'] and kind == '实现' and not file.endswith(('.html', '.vue', '.svelte')):
             continue
@@ -133,6 +141,15 @@ def index_features(graph):
             text = raw.strip()
             if not text or len(text) > 2000:
                 continue
+            # 说明文字可供检索，但不能把注释里的命令当成实现。
+            if i in notes.get(file, ()):
+                column = notes[file][i]
+                code, comment = raw.encode()[:column], raw.encode()[column:]
+                for flag in sorted(set(OPTION.findall(comment.decode()))):
+                    refs[flag].append(ref(file, i, '注释', node))
+                text = code.decode().strip()
+                if not text:
+                    continue
             if node and kind == '实现' and (m := CALLBACK.search(text)):
                 targets = (children[file, node['id'], m[1]] or
                            [n for n in children[file, None, m[1]] if n['qualname'] == m[1]])
@@ -159,7 +176,7 @@ def index_features(graph):
                             inputs.add((test['test_id'], term))
 
     related = defaultdict(list)
-    for (file, line), test in tests.items():
+    for test in tests.values():
         tid = test['test_id']
         for term in set(triggers[tid]):
             # 优先选把触发词作为输入、有输出断言、测试名也相关的用例。
@@ -173,6 +190,8 @@ def index_features(graph):
         if trigger_ref:
             steps.append(trigger_ref)
         if not anchor:
+            if tid and test_refs[tid]:
+                steps.append(test_refs[tid][0])
             return steps, None, ['缺少可定位的实现，请查看原文或搜索文件。']
         n = nodes[anchor['node']] if anchor['node'] else None
         path = entry_path(n['id'], incoming, nodes, kinds) if n else []
@@ -186,7 +205,8 @@ def index_features(graph):
             steps.append(ref(n['file'], n['line'], '入口候选', n))
             if n['name'] not in ENTRY:
                 gaps.append('未沿明确引用找到更上层的入口。')
-        if not n or anchor['line'] != n['line']:
+        if not n or (anchor['line'] != n['line'] and not CONDITION.match(
+                lines[anchor['file']][anchor['line']-1].strip())):
             steps.append(anchor)
         if callback:
             line, target = callback
@@ -198,18 +218,32 @@ def index_features(graph):
         file = n['file']
         start = n['line'] if callback else anchor['line']
         rows = lines[file]
-        cond = next((i for i in range(start, min(n['end'], start + 60) + 1)
-                     if CONDITION.match(rows[i-1].strip())), None)
+        if callback or anchor['role'] == '直接引用':
+            cond = next((i for i in range(start, min(n['end'], start + 60) + 1)
+                         if CONDITION.match(rows[i-1].strip())), None)
+        else:
+            # 只考虑触发行本身或直接包围它的条件，避免误选后面无关的 if。
+            cond = start if CONDITION.match(rows[start-1].strip()) else None
+            if not cond and n['language'] == 'python':
+                indent = len(rows[start-1]) - len(rows[start-1].lstrip())
+                for i in range(start-1, n['line'], -1):
+                    text = rows[i-1].strip()
+                    if text and len(rows[i-1])-len(rows[i-1].lstrip()) < indent:
+                        if CONDITION.match(text):
+                            cond = i
+                        break
         if cond:
             steps.append(ref(file, cond, '关键判断', n))
         else:
             gaps.append('未找到与该触发方式关联的条件。')
         target = anchor if anchor['role'] in ('文案', '报错') and not callback else None
-        if not target:
+        if not target and (callback or anchor['role'] == '直接引用' or cond == start):
             begin = cond or start
             for i in range(begin, min(n['end'], begin + 16) + 1):
                 text = rows[i-1].strip()
-                if i > begin and cond and text and len(rows[i-1]) - len(rows[i-1].lstrip()) <= len(rows[cond-1]) - len(rows[cond-1].lstrip()):
+                if i > begin and cond and text and (
+                        len(rows[i-1]) - len(rows[i-1].lstrip()) <=
+                        len(rows[cond-1]) - len(rows[cond-1].lstrip())):
                     break
                 if RESULT.search(text) and not text.startswith(('#', '//', '"""')):
                     target = ref(file, i, '结果候选', n)
@@ -220,7 +254,10 @@ def index_features(graph):
             target = ref(file, cond or start, '核对位置', n)
             gaps.append('尚未定位结果，先核对候选行。')
         if tid and test_refs[tid]:
-            steps.append(test_refs[tid][0])
+            assertion = next((r for r in test_refs[tid] if not trigger_ref
+                              or r['line'] >= trigger_ref['line']), None)
+            if assertion and assertion not in steps:
+                steps.append(assertion)
         return steps, target, gaps
 
     features = []
@@ -230,11 +267,11 @@ def index_features(graph):
         test_node = test_nodes.get(tid)
         usage_ref = next((r for r in evidence if test_node and r['file'] == test_node['file']
                           and test_node['line'] <= r['line'] <= test_node['end']
-                          and r['role'] != '断言'), None)
+                          and r['role'] in ('测试输入', '测试名称', '断言')), None)
         usage_ref = usage_ref or next((r for r in evidence if r['role'] in ('示例', '说明', '测试输入')), None)
         choices = {}
         for r in evidence:
-            if kinds[r['file']] != '实现':
+            if kinds[r['file']] != '实现' or r['role'] == '注释':
                 continue
             key = r['node'] or (r['file'], r['line'])
             text = lines[r['file']][r['line']-1].strip()
@@ -243,15 +280,20 @@ def index_features(graph):
                         not ('=' in text or '(' in text), len(text))
             if key not in choices or choices[key][0] > priority:
                 choices[key] = priority, r
-        if not choices and test_node:
-            for edge in outgoing[test_node['id']]:
-                dest = nodes[edge['target']]
-                if kinds[dest['file']] == '实现':
-                    choices[dest['id']] = (3,), ref(dest['file'], dest['line'], '直接引用', dest)
+        if not choices and usage_ref and usage_ref['node']:
+            # 字面量只跟随触发行的引用。测试名可指向唯一直接调用的实现。
+            by_title = usage_ref['role'] == '测试名称'
+            targets = {edge['target'] for edge in outgoing[usage_ref['node']]
+                       if (by_title or edge['line'] == usage_ref['line'])
+                       and kinds[nodes[edge['target']]['file']] == '实现'}
+            if not by_title or len(targets) == 1:
+                for key in sorted(targets):
+                    dest = nodes[key]
+                    choices[key] = (3,), ref(dest['file'], dest['line'], '直接引用', dest)
         # 同一触发词可能对应多个实现，保留可分别选择的候选。
         alternatives = sorted(choices.values(), key=lambda item: item[0]) or [((), None)]
         for _, anchor in alternatives[:6]:
-            registrations = callbacks.get(anchor['node']) if anchor else None
+            registrations = callbacks.get(anchor['node']) if anchor and anchor['role'] == '参数' else None
             for callback in (registrations or [None])[:4]:
                 steps, target, gaps = route(anchor, callback, usage_ref, tid)
                 identity = (graph['snapshot_id'], term, anchor, callback and (callback[0], callback[1]['id']))
@@ -260,5 +302,6 @@ def index_features(graph):
                                      aliases=LABELS.get(term, []), steps=steps, target=target,
                                      test_ids=matches, gaps=gaps, source_refs=evidence[:30]))
     features.sort(key=lambda f: (not any(s['role'] == '回调登记' for s in f['steps']),
-                                 not f['test_ids'], not f['target'], not f['trigger'].startswith('--')))
+                                 not f['target'], not f['trigger'].startswith('--'), not f['test_ids'],
+                                 -len(f['test_ids']), f['trigger']))
     graph['features'] = features

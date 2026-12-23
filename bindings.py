@@ -20,10 +20,14 @@ def module_files(path, lang, module, files):
     if not module.startswith('.'):
         return set()
     base = posixpath.normpath(posixpath.join(parent, module))
+    # TS 源文件常使用生成后的 .js 路径，先查同名源码，再回退到原路径。
+    if base.endswith('.js') and lang in ('typescript', 'tsx'):
+        for suffix in ('.ts', '.tsx'):
+            source = base[:-3] + suffix
+            if source in files:
+                return {source}
     if base in files:
         return {base}
-    if base.endswith('.js') and lang in ('typescript', 'tsx'):
-        base = base[:-3]
     return {base + mid + '.' + ext for mid in ('', '/index')
             for ext in ('js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs')} & files
 
@@ -67,8 +71,6 @@ class Bindings:
         self.files = set(files)
         self.by_name = defaultdict(list)
         self.by_scope = defaultdict(list)
-        self.imports = defaultdict(list)
-        self.shadow = set()
         for n in nodes:
             self.by_name[n['language'], n['name']].append(n)
             self.by_scope[n['file'], n['parent'], n['name']].append(n)
@@ -80,7 +82,7 @@ class Bindings:
         yield None
 
     def imported(self, file, lang, binding, attrs):
-        module, name, line = binding
+        module, name, _ = binding
         if lang == 'python' and attrs:
             # from pkg import util as u; u.save() 与 import pkg.util 两种形式。
             sub = '.'.join(filter(None, [name, *attrs[:-1]]))
