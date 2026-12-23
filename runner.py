@@ -10,7 +10,7 @@ from events import decode
 from selection import choose
 from snapshot import inventory
 
-IMAGE = 'codeatlas-runner:a1'
+IMAGE = 'codeatlas-runner:a2'
 TIMEOUT = 30
 MAX_OUTPUT = 1024**2
 POLICY = ['--runtime=runsc', '--network=none', '--user=65534:65534', '--read-only',

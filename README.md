@@ -25,10 +25,14 @@ python -m venv .venv
 ~~~powershell
 .venv\Scripts\python -m pip download --dest sandbox/wheels --only-binary :all: pytest==8.4.2 packaging==26.4 pluggy==1.7.0 iniconfig==2.3.1 pygments==2.21.1
 docker info --format '{{.Runtimes.runsc.Path}}'
-docker build --network=none -t codeatlas-runner:a1 sandbox
+docker build --network=none -t codeatlas-runner:a2 sandbox
 ~~~
 
 Windows 可用 CODEATLAS_WSL 环境变量指定 WSL 发行版，也可以把名称写在不提交的 sandbox/wsl.local。本次在 AlgoLab 发行版内运行 Docker，详见[部署记录](docs/PHASE_A.md#部署与复现)。隔离不可用时保留静态报告，绝不转为在主机运行外部代码。
+
+从首版 A 升级时，需按上方命令构建 a2 镜像并重启本地服务。历史网页从原有 JSON 读取源码与事件，自动使用新版界面，已导出的离线 HTML 保持原样。重新导入可用新采集器生成独立记录。
+
+执行器检查项目声明和运行依赖，支持仓库内的 -r 引用、-c 约束和当前项目的 -e . 声明，不会运行 pip 指令。requirements-dev.txt 不作为执行门槛。requirements-test.txt 中常见检查、格式化和覆盖率工具可缺省。若实际测试依赖未安装的模块，隔离导入或收集仍可能失败。
 
 ## 远程分析与测试
 
@@ -46,7 +50,7 @@ $env:CODEATLAS_INTEGRATION='1'
 
 ## 如何读结果
 
-- languages 按扩展名统计 Python、JavaScript、TypeScript、Java、C、C++ 文件，.h 按 C 处理。跳过常见依赖和构建目录，超过 2 MB 或无法按 UTF-8 解码的文件会给出提示。
+- languages 按扩展名统计纳入快照的 Python、JavaScript、TypeScript、Java、C、C++ 文件，.h 按 C 处理。跳过常见依赖和构建目录，超过 2 MB 或无法按 UTF-8 解码的源码会在 warnings 和 skipped 中给出提示。
 - nodes 由 Tree-sitter 提取，ID 由相对路径、定义行和字节列组成，均从 1 开始。first 包含 Python 装饰器所在行。
 - edges 按调用点记录，优先匹配同文件唯一同名函数，否则在同一语法内唯一匹配。重名歧义会跳过。未解析导入别名、类型分派、跨语言调用和模块顶层调用，可能漏报或误报。
 - 远程 runs 和 events 记录测试、环境、状态、截断标记和执行位置。只追踪测试函数执行期间主线程的项目代码。点击事件可定位到快照行。测试通过不能证明指定功能已覆盖。

@@ -45,11 +45,14 @@ def decode(raw, graph, run):
             elif status == 'passed' and seq == 1:
                 truncated = True
                 run['reason'] = '没有观测到测试入口，无法确认内部路径'
-            run.update(status=status, truncated=truncated or bool(frames))
+            # 根测试已结束时，未耗尽的生成器可以仍处于挂起状态。
+            incomplete = 1 in frames or bool(frames.keys() - suspended)
+            run.update(status=status, truncated=truncated or incomplete)
             return
 
         kind, file, qualname, first, line, frame, parent = fields
-        if (seq > 3000 or kind not in KINDS or not isinstance(qualname, str)
+        if (seq > 3000 or (seq > 1 and 1 not in frames)
+                or kind not in KINDS or not isinstance(qualname, str)
                 or len(qualname) > 512 or file not in graph['sources'] or not file.endswith('.py')
                 or not all(type(n) is int for n in (first, line, frame))
                 or parent is not None and (type(parent) is not int or parent not in frames

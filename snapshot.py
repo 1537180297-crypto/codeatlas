@@ -42,8 +42,14 @@ def unpack(z, root, expected):
         if stat.S_ISLNK(item.external_attr >> 16):
             skipped['/'.join(parts[1:])] = '符号链接'
             continue
-        path = root.joinpath(*parts[1:])
-        path.parent.mkdir(parents=True, exist_ok=True)
+        # 逐级创建并显式授权，避免 Linux 的严格 umask 使沙箱用户无法穿过目录。
+        parent = root
+        for part in parts[1:-1]:
+            parent = parent / part
+            if not parent.exists():
+                parent.mkdir()
+                parent.chmod(0o755)
+        path = parent / parts[-1]
         with path.open('xb') as stream:
             stream.write(z.read(item))
         path.chmod(0o644)
@@ -102,7 +108,10 @@ def inventory(root, remote, skipped=None):
                     skipped[rel] = '二进制'
                     continue
                 text = data.decode('utf8')
-            except (UnicodeError, OSError) as exc:
+            except UnicodeDecodeError:
+                skipped[rel] = '无法按 UTF-8 解码'
+                continue
+            except OSError as exc:
                 skipped[rel] = type(exc).__name__
                 continue
             size += len(data)
@@ -120,7 +129,7 @@ def snapshot(root, source, revision=None, skipped=None):
     for rel in sorted(files):
         digest.update(rel.encode() + b'\0' + files[rel]['sha256'].encode())
     version = revision or digest.hexdigest()
-    graph = scan(root, sources)
+    graph = scan(root, sources, skipped)
     graph.update(source=source, revision=version, snapshot_id=(github(source) if revision else 'local')
                  + '@' + version, files=files, sources=sources, dependencies=deps,
                  skipped=skipped, runs=[])

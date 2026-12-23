@@ -5,6 +5,27 @@ import re
 from graph import field, parser
 
 
+def project_root(file, files):
+    # tests/requirements.txt 仅描述测试环境，不能遮住上层项目的版本和依赖。
+    for folder in file.parents:
+        if any((folder / marker).as_posix() in files
+               for marker in ('pyproject.toml', 'setup.cfg', 'setup.py')):
+            return folder
+    for folder in file.parents:
+        if folder.name not in ('test', 'tests') and (folder/'requirements.txt').as_posix() in files:
+            return folder
+    return PurePosixPath('.')
+
+
+def has_constructor(methods):
+    for method in methods:
+        if method.type == 'decorated_definition':
+            method = field(method, 'definition')
+        if method.type == 'function_definition' and field(method, 'name').text == b'__init__':
+            return True
+    return False
+
+
 def candidates(graph):
     for path in sorted(graph['sources']):
         file = PurePosixPath(path)
@@ -12,12 +33,7 @@ def candidates(graph):
                 and '..' not in file.parts and file.suffix == '.py' and file.stem.isidentifier()
                 and (file.stem.startswith('test') or file.stem.endswith('_test'))):
             continue
-        project = PurePosixPath('.')
-        for folder in file.parents:
-            if any((folder / name).as_posix() in graph['files']
-                   for name in ('pyproject.toml', 'setup.cfg', 'setup.py', 'requirements.txt')):
-                project = folder
-                break
+        project = project_root(file, graph['files'])
         tree = parser('python').parse(graph['sources'][path].encode())
         if tree.root_node.has_error:
             continue
@@ -32,6 +48,11 @@ def candidates(graph):
                     continue
                 methods = field(item, 'body').named_children
                 prefix = cls + '::'
+            if framework == 'pytest':
+                if not (file.stem.startswith('test_') or file.stem.endswith('_test')):
+                    continue
+                if prefix and has_constructor(methods):
+                    continue
             for method in methods:
                 if method.type != 'function_definition' or method.children[0].type == 'async':
                     continue

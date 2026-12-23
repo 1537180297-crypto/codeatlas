@@ -54,7 +54,7 @@ def qualified_name(item, label):
     return '.'.join(reversed(parts))
 
 
-def scan(root, sources=None):
+def scan(root, sources=None, skipped=None):
     nodes, calls, warnings = [], [], []
     names = defaultdict(list)
     counts = Counter()
@@ -66,18 +66,19 @@ def scan(root, sources=None):
             if not lang or path.is_symlink() or not path.is_file():
                 continue
             rel = path.relative_to(root).as_posix()
-            counts['typescript' if lang == 'tsx' else lang] += 1
+            if sources is not None and rel not in sources:
+                warnings.append(f"{rel}: {(skipped or {}).get(rel, '未纳入快照')}")
+                continue
             try:
                 if path.stat().st_size > 2_000_000:
                     warnings.append(rel + ': >2MB')
-                    continue
-                if sources is not None and rel not in sources:
                     continue
                 data = sources[rel].encode() if sources is not None else path.read_bytes()
                 data.decode('utf8')
             except (OSError, UnicodeError) as exc:
                 warnings.append(rel + ': ' + str(exc))
                 continue
+            counts['typescript' if lang == 'tsx' else lang] += 1
             tree = parser(lang).parse(data)
             if tree.root_node.has_error:
                 warnings.append(rel + ': partial parse')

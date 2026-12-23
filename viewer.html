@@ -16,6 +16,7 @@ h2{margin:0;font-size:23px}h3{font-size:15px;margin:22px 0 5px}#list,#events,#li
 #run.passed{border-color:#048572}summary{cursor:pointer}details{font-size:14px;color:#42576e}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}#events{max-height:40vh}#list{max-height:34vh}
 #events .active{box-shadow:inset 3px 0 #00836d}#events button{font-size:14px}
+#candidates:not(:empty){margin-top:12px;color:#874806}
 select{max-width:100%;font:inherit;padding:6px;margin-top:10px;border:1px solid #cbd8e3;border-radius:6px}
 #code{background:#11273a;color:#edf7ff;border-radius:9px;overflow:auto;max-height:48vh;font:14px/1.8 Consolas,monospace;padding:10px 0;position:relative}
 #code div{white-space:pre;width:max-content;min-width:100%;padding-right:16px}
@@ -32,18 +33,22 @@ select{max-width:100%;font:inherit;padding:6px;margin-top:10px;border:1px solid 
 <section><aside><strong>执行事件</strong><div id="events"></div>
 <input id="filter" placeholder="搜索函数或路径" aria-label="搜索函数或路径"><div id="list"></div></aside>
 <article><h2 id="name"></h2><small id="position"></small>
+<div id="candidates"></div>
 <select id="files" aria-label="快照文件"></select><pre id="code"></pre>
 <h3>静态调用关系</h3><div id="links"></div></article></section></main>
 <script>
 const g=JSON.parse(__DATA__);
 const $=id=>document.getElementById(id), index=new Map(g.nodes.map(n=>[n.id,n]));
+const run=g.runs[0],files=$('files'),code=$('code');
+const events=g.events.filter(e=>run ?
+ run.snapshot_id===g.snapshot_id&&e.run_id===run.run_id&&e.scenario_id===run.scenario_id :
+ e.run_id==null&&e.scenario_id==null);
 $('project').textContent=g.source+'   '+(g.revision||'');
 $('stats').textContent=Object.entries(g.languages).map(([k,v])=>k+' × '+v).join('　')+
- '　 /　'+g.nodes.length+' 个函数　'+g.edges.length+' 处推断调用　'+g.events.length+' 条事件';
+ '　 /　'+g.nodes.length+' 个函数　'+g.edges.length+' 处推断调用　'+events.length+' 条事件';
 $('warn').hidden=!g.warnings.length;
 $('warn').querySelector('summary').textContent=g.warnings.length+' 条提示';
 $('warn').querySelector('pre').textContent=g.warnings.join('\n');
-const run=g.runs[0],files=$('files'),code=$('code');
 if(location.pathname.startsWith('/report/'))$('back').hidden=false;
 if(run){
  const labels={not_run:'未执行',passed:'通过',failed:'测试失败',error:'执行异常',timeout:'超时',
@@ -55,7 +60,7 @@ if(run){
  $('reason').textContent=run.reason||'记录仅说明本次观察，测试通过不代表覆盖了目标功能。';
  $('env').textContent=JSON.stringify(run,null,2);
 }else{
- $('status').textContent=g.events.length?'可信本地追踪 · 主线程，返回也可能是暂停或异常':'静态快照';
+ $('status').textContent=events.length?'可信本地追踪 · 主线程，返回也可能是暂停或异常':'静态快照';
 }
 $('env').textContent+='\n快照 '+g.snapshot_id;
 $('manifest').textContent='依赖清单　'+(g.dependencies.join('、')||'未识别')+'\n'+
@@ -101,6 +106,14 @@ function show(n,line=n.line,el){
  selected=n.id;
  $('name').textContent=n.qualname||n.name;
  $('position').textContent=n.file+'   L'+line+(!el&&n.end?'–'+n.end:'')+(n.reason?' · '+n.reason:'');
+ const candidates=$('candidates');
+ candidates.replaceChildren();
+ if(el&&!n.id){
+   const options=(n.candidates||[]).map(id=>index.get(id)).filter(Boolean);
+   candidates.textContent=options.length?'候选定义 · 尚未唯一定位':'没有可跳转的候选定义，已显示事件原始位置';
+   for(const option of options)
+     button('candidates',option,option.qualname||option.name,option.file+':'+option.line+':'+option.column);
+ }
  locate(n.file,line);
  $('links').replaceChildren();
  for(const e of g.edges){
@@ -113,14 +126,15 @@ function show(n,line=n.line,el){
 }
 const kinds={call:'进入',return:run?'正常返回':'退出',line:'执行',raise:'抛出异常',handled:'处理异常',
  unwind:'异常退出',yield:'暂停',resume:'恢复',throw:'带异常恢复'};
-g.events.forEach((e,i)=>{
- if(run&&(run.snapshot_id!==g.snapshot_id||e.run_id!==run.run_id||e.scenario_id!==run.scenario_id))return;
+events.forEach((e,i)=>{
  const n=index.get(e.node)||e,el=document.createElement('button'),sub=document.createElement('small');
- el.textContent=(i+1)+'　'+kinds[e.event]+'　'+(n.qualname||n.name);
- sub.textContent=n.file+':'+e.line+(e.frame_id?' · 调用 #'+e.frame_id:'');
+ el.textContent=(e.seq??i+1)+'　'+kinds[e.event]+'　'+(n.qualname||n.name);
+ sub.textContent=n.file+':'+e.line+(e.frame_id!=null?' · 调用 #'+e.frame_id:'')+
+   (e.parent_frame_id!=null?' ← 父调用 #'+e.parent_frame_id:'');
  el.append(sub);el.onclick=()=>show(n,e.line,el);$('events').append(el)
 });
-if(!g.events.length)$('events').textContent='没有已绑定的运行事件';
+if(!$('events').childElementCount)$('events').textContent=g.events.length?
+ '没有与当前快照、运行和场景匹配的事件':'没有已绑定的运行事件';
 $('filter').oninput=search;search();
 if($('events').firstElementChild)$('events').firstElementChild.click();
 else if(g.nodes.length)show(g.nodes.find(n=>n.file===run?.test_id?.split('::')[0]&&n.line===run.line)||g.nodes[0]);

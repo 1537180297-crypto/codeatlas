@@ -6,7 +6,7 @@ from threading import Lock
 from uuid import uuid4
 
 from atlas import analyze, github, HERE
-from report import export
+from report import export, render
 
 STORE = HERE / 'reports' / 'web'
 ADDRESS = '127.0.0.1:8765'
@@ -49,9 +49,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send([json.loads(f.read_bytes()) for f in rows])
         match = re.fullmatch(r'/report/([a-z0-9-]{1,48})/atlas\.(html|json)', self.path)
         if match:
-            page = STORE/match[1]/('atlas.' + match[2])
+            page = STORE/match[1]/'atlas.json'
             if page.is_file():
-                return self.send(page.read_bytes(), 'text/html' if match[2] == 'html' else 'application/json')
+                # 历史记录保留当时的源码和事件，网页统一用当前查看器渲染。
+                if match[2] == 'html':
+                    return self.send(render(page.read_text('utf8')).encode(), 'text/html')
+                return self.send(page.read_bytes())
         self.send_error(404)
 
     def do_POST(self):
