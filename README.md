@@ -2,7 +2,9 @@
 
 输入 GitHub 仓库网址，生成可搜索的离线函数地图。可信本地 Python 项目还可以记录实际执行事件。无需模型密钥。
 
-[查看实施计划与验收清单](docs/IMPLEMENTATION_PLAN.md) · V0.1 现状、V0.5 课设目标及后续版本
+[V0.5 需求与系统设计](docs/CodeAtlas-Design.md) · 从功能定位到源码阅读、测试回放和验收。当前代码为 V0.1。
+
+[原实施计划与版本路线](docs/IMPLEMENTATION_PLAN.md) · V0.1 进度与后续规划。V0.5 的范围和验收以新版设计为准。
 
 ## 快速开始
 
