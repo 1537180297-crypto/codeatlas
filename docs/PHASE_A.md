@@ -1,5 +1,34 @@
 # A 阶段验收记录
 
+## 2026-12-23 修复后复验
+
+| 记录项 | 第二次交付 |
+| --- | --- |
+| 阶段与版本 | A · [修复提交 85a0b2a](https://github.com/1537180297-crypto/codeatlas/commit/85a0b2abf2b4c8ccc0eaca1a99ae31ad4c8c1df4) · [打开导入页](http://127.0.0.1:8765/) |
+| 复现条件 | 同下方环境，执行器更新至 codeatlas-runner:a2，镜像 ID 为 sha256:35b194247075590954a59b9d3fd4990d9d1ac199633218bc68cca81779d738ca。按“部署与复现”构建并开启集成测试 |
+| 操作与结果 | 用例 01、06、09、10 相关回归见下表。26 项中 Windows 运行 25 项通过，唯一要求 POSIX 权限的测试在 Linux 容器单独通过。可信本地演示输出 72，4 条事件。结束后无 CodeAtlas 容器残留 |
+| 未解决问题 | 历史报告保留原始事件，缺失或误采的事件需要重新导入才能更正。原离线 HTML 继续使用导出时的界面。只检查常见依赖清单，动态安装及任意 pip 选项不在支持范围内。独立物理节点、压力测试仍未验证 |
+| 用户结论 | **待确认**。本次未进入 B 阶段 |
+
+| 问题 | 修复前 | 复验操作及结果 |
+| --- | --- | --- |
+| BUG-01 | 未耗尽生成器会把 tearDown 录入轨迹 | 正常返回、局部生成器、异常退出三种沙箱用例均在根测试结束时停止，未误报截断。真实超时和 3000 条上限仍有不完整标记 |
+| BUG-02 | tests/requirements.txt 遮住上级项目 | 带 src 的样例正常导入。将上级 requires-python 改为 >=3.14 后拒绝执行 |
+| BUG-03 | unittest 匿名模块无法相对导入 | 嵌套包用例从上级 helper 相对导入成功，原单文件用例通过 |
+| BUG-04 | 开发工具和 pip 指令阻止零依赖测试 | 含开发清单、本地可编辑安装、索引选项、引用和约束的受控测试通过。真实缺包和越界引用仍被拒绝 |
+| BUG-05 | 误选辅助文件和带构造函数的 pytest 类 | testing.py、testutils.py 和自定义构造类不再作为 pytest 入口，沙箱实际运行 test_z.py::test_ok |
+| BUG-06 | 原始序号、父调用、候选和过滤空态缺失 | Playwright 在历史 appdirs 报告中核对父调用 #1 及第 76 行。另用受控报告核对序号 37、两处候选、点击第二项跳至 b.py 第 1 行和过滤后 0 条事件提示 |
+| BUG-07 | 非 UTF-8 源码计入语言数量且缺少警告 | 一个正常文件、一个非 UTF-8 文件和一个超限文件只统计一个，另两条跳过原因和警告一致 |
+| BUG-08 | umask 0077 下中间目录权限为 0700 | 在 Linux 临时文件系统上隔离测试解压逻辑，根目录和两级子目录均为 0755，文件为 0644。未使用解析器 |
+
+通过新版服务重新导入以下三个公开仓库，均退出 0、轨迹未截断。链接指向本机复验记录。
+
+| 复验报告 | 提交 | 运行编号 | 事件数 |
+| --- | --- | --- | --- |
+| [six](http://127.0.0.1:8765/report/825b1df81c11493494d4b402c3173e81/atlas.html) | c8e394065cd541a16c040515dc0afb85cf22a7c3 | 107ec44f9cdc40549b4167272fa967f0 | 8 |
+| [appdirs](http://127.0.0.1:8765/report/4bdeda83c4a049ef82f4f7e060ed724a/atlas.html) | 8734277956c1df3b85385e6b308e954910533884 | 94785fed1650478597314552de02157c | 76 |
+| [click](http://127.0.0.1:8765/report/de67fa2119c34cbe83499228e2550053/atlas.html) | 656c391b60c93f2cb052967f7e9c66a8d678900d | f1a3ea7e4c374ce2b5c0afc72bdf443a | 254 |
+
 ## 运行前预期
 
 | 用例 | 仓库与固定提交 | 预期位置 |
@@ -53,7 +82,7 @@ wsl.exe -d AlgoLab --exec dockerd --iptables=false --ip6tables=false --bridge=no
 
 ~~~powershell
 Set-Content -LiteralPath sandbox/wsl.local -Value 'AlgoLab' -Encoding ascii
-wsl.exe -d AlgoLab --exec env DOCKER_BUILDKIT=0 docker build --network=none --build-arg BASE=docker.m.daocloud.io/library/python:3.12-slim -t codeatlas-runner:a1 sandbox
+wsl.exe -d AlgoLab --exec env DOCKER_BUILDKIT=0 docker build --network=none --build-arg BASE=docker.m.daocloud.io/library/python:3.12-slim -t codeatlas-runner:a2 sandbox
 $env:CODEATLAS_INTEGRATION='1'
 .venv\Scripts\python -m unittest -v
 .venv\Scripts\python atlas.py demo --trace-trusted main.py
