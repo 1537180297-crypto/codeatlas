@@ -41,7 +41,20 @@ def definition(node):
             return field(decl, 'name') or decl
 
 
-def scan(root):
+def qualified_name(item, label):
+    parts = [label]
+    parent = item.parent
+    while parent:
+        if parent.type in ('function_definition', 'class_definition'):
+            if parent.type == 'function_definition':
+                parts.append('<locals>')
+            if name := field(parent, 'name'):
+                parts.append(name.text.decode())
+        parent = parent.parent
+    return '.'.join(reversed(parts))
+
+
+def scan(root, sources=None):
     nodes, calls, warnings = [], [], []
     names = defaultdict(list)
     counts = Counter()
@@ -58,7 +71,9 @@ def scan(root):
                 if path.stat().st_size > 2_000_000:
                     warnings.append(rel + ': >2MB')
                     continue
-                data = path.read_bytes()
+                if sources is not None and rel not in sources:
+                    continue
+                data = sources[rel].encode() if sources is not None else path.read_bytes()
                 data.decode('utf8')
             except (OSError, UnicodeError) as exc:
                 warnings.append(rel + ': ' + str(exc))
@@ -76,6 +91,9 @@ def scan(root):
                     owner = f'{rel}:{line}:{item.start_point.column + 1}'
                     start = item.parent if item.parent.type == 'decorated_definition' else item
                     nodes.append(dict(id=owner, name=label, file=rel, language=lang,
+                                      qualname=qualified_name(item, label) if lang == 'python' else label,
+                                      column=item.start_point.column + 1,
+                                      end_column=item.end_point.column + 1,
                                       line=line, first=start.start_point.row + 1,
                                       end=item.end_point.row + 1))
                     names[lang, label].append(nodes[-1])

@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>CodeAtlas · 导入仓库</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:#142c42;font:16px/1.6 system-ui}
+main,header>div{max-width:960px;margin:auto;padding:0 5%}
+header{background:#11273a;color:white;padding:24px 0 34px}
+b{color:#62ecd0;font-size:22px}header span{float:right;color:#b9d3df;font-size:14px}
+h1{font-size:clamp(24px,4vw,36px);margin:38px 0 18px}form,article{display:flex;align-items:center;gap:12px}
+input,button{border:0;border-radius:8px;font:inherit;padding:14px 16px}
+input{flex:1;min-width:0}button{background:#62ecd0;color:#11273a;cursor:pointer;font-weight:bold}
+button:disabled{opacity:.6}header p{color:#bdd0e1;font-size:14px;margin-bottom:0}
+#note{color:#ffdc9c}h2{margin:30px 0 12px;font-size:20px}
+article{padding:15px 20px;background:#fff;border:1px solid #dce5ed;border-radius:12px;margin-bottom:10px}
+a{color:#146066;text-decoration:none}a:hover{text-decoration:underline}article a:first-child{flex:1;font-weight:650;overflow-wrap:anywhere}
+small{display:block;color:#61768b;font-weight:400;font-size:13px}
+em{font-style:normal;font-size:14px;color:#914f10}.passed{color:#007365}article a:last-child{font-size:13px;color:#577185}
+@media(max-width:560px){form{align-items:stretch;flex-direction:column}article{padding:12px}header span{display:none}}
+</style>
+<header><div><b>CodeAtlas</b><span>本地工作区　/　A 阶段</span>
+<h1>从 GitHub 仓库查看源码与测试</h1>
+<form><input aria-label="公开仓库根链接" required placeholder="https://github.com/benjaminp/six" autocomplete="off">
+<button>导入仓库</button></form>
+<p>自动锁定提交。符合条件时在隔离环境运行一个 Python 测试，未执行时仍可阅读源码。</p>
+<p role="status" id="note"></p></div></header>
+<main><h2>历史报告</h2><div id="history"></div></main>
+<script>
+const form=document.querySelector('form'),note=document.querySelector('#note'),list=document.querySelector('#history');
+const labels={static:'静态快照',passed:'通过',failed:'测试失败',error:'执行异常',not_run:'未执行',timeout:'超时',skipped:'跳过',prepare_failed:'准备失败',output_limit:'输出超限'};
+async function refresh(){
+ const rows=await (await fetch('/history')).json();
+ list.replaceChildren();
+ if(!rows.length)list.textContent='导入后，每次运行会保留一份独立报告。';
+ for(const r of rows){
+  const box=document.createElement('article'),a=document.createElement('a'),status=document.createElement('em'),
+  info=document.createElement('small'),json=document.createElement('a');
+  a.href='/report/'+r.key+'/atlas.html';a.textContent=r.label;
+  info.textContent=[r.revision.slice(0,12),r.framework,r.count+' 条事件',r.run_id&&'运行 '+r.run_id.slice(0,8)].filter(Boolean).join('　');
+  a.append(info);json.href='/report/'+r.key+'/atlas.json';json.textContent='JSON';json.download='atlas.json';
+  status.textContent=labels[r.status]+(r.truncated&&r.status!=='timeout'?' · 不完整':'');status.className=r.status;
+  box.append(a,status,json);list.append(box)
+ }
+}
+form.onsubmit=async e=>{
+ e.preventDefault();form.querySelector('button').disabled=true;
+ note.textContent='正在导入… 静态快照就绪后，可先从历史报告打开。';
+ const timer=setInterval(refresh,1500);
+ try{
+  const r=await (await fetch('/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form.querySelector('input').value.trim())})).json();
+  if(r.error)note.textContent=r.error;
+  else location.href='/report/'+r.key+'/atlas.html'
+ }catch{note.textContent='本地服务连接中断，请重新打开入口。'}
+ finally{clearInterval(timer);form.querySelector('button').disabled=false}
+};
+refresh();
+</script></html>

@@ -1,0 +1,88 @@
+"""本机导入入口。只接受公开仓库根链接，不开放本地文件、命令或 Docker 参数。"""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import re
+from threading import Lock
+from uuid import uuid4
+
+from atlas import analyze, github, HERE
+from report import export
+
+STORE = HERE / 'reports' / 'web'
+ADDRESS = '127.0.0.1:8765'
+BUSY = Lock()
+
+
+def publish(key, graph):
+    out = STORE/key
+    export(graph, out)
+    run = next(iter(graph['runs']), {})
+    summary = dict(key=key, label=graph.get('sample', graph['source'].removeprefix('https://github.com/')),
+                   revision=graph['revision'], status=run.get('status', 'static'),
+                   framework=run.get('framework'), count=len(graph['events']),
+                   run_id=run.get('run_id'), truncated=run.get('truncated'))
+    temp = out/'summary.tmp'
+    temp.write_text(json.dumps(summary), 'utf8')
+    temp.replace(out/'summary.json')
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, body, kind='application/json', status=200):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', kind + '; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get('Host') != ADDRESS:
+            return self.send_error(403)
+        if self.path == '/':
+            return self.send((HERE/'import.html').read_bytes(), 'text/html')
+        if self.path == '/history':
+            rows = sorted(STORE.glob('*/summary.json'), key=lambda f: f.stat().st_mtime, reverse=True)
+            return self.send([json.loads(f.read_bytes()) for f in rows])
+        match = re.fullmatch(r'/report/([a-z0-9-]{1,48})/atlas\.(html|json)', self.path)
+        if match:
+            page = STORE/match[1]/('atlas.' + match[2])
+            if page.is_file():
+                return self.send(page.read_bytes(), 'text/html' if match[2] == 'html' else 'application/json')
+        self.send_error(404)
+
+    def do_POST(self):
+        if (self.headers.get('Host') != ADDRESS or self.headers.get('Origin') != 'http://' + ADDRESS
+                or self.path != '/import' or self.headers.get('Content-Type') != 'application/json'):
+            return self.send_error(403)
+        if not BUSY.acquire(False):
+            return self.send({'error': '已有导入正在进行'}, status=409)
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 512:
+                raise ValueError('链接过长或为空')
+            source = json.loads(self.rfile.read(size))
+            if not isinstance(source, str):
+                raise ValueError('请输入 GitHub 仓库根链接')
+            github(source)
+            key = uuid4().hex
+            graph = analyze(source, on_snapshot=lambda g: publish(key, g))
+            publish(key, graph)
+            self.send({'key': key})
+        except (ValueError, OSError) as exc:
+            self.send({'error': str(exc)}, status=400)
+        finally:
+            BUSY.release()
+
+
+if __name__ == '__main__':
+    with ThreadingHTTPServer(('127.0.0.1', 8765), Handler) as server:
+        print('http://' + ADDRESS, flush=True)
+        import sys
+        if '--open' in sys.argv:
+            import webbrowser
+            webbrowser.open('http://' + ADDRESS)
+        server.serve_forever()

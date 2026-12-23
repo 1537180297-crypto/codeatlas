@@ -6,3 +6,7 @@ atlas.json
 atlas.html
 *.pyc
 reports/
+sandbox/wheels/
+sandbox/wsl.local
+output/playwright/
+!.env.example
