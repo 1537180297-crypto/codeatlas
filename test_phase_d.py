@@ -53,7 +53,7 @@ class EvidenceTests(unittest.TestCase):
             read_evidence(self.graph, 'a.py', 1, 1, ['a'])
 
     def question(self, **changes):
-        data = dict(snapshot_id='s', profile='qwen', file='a.py', start=1, end=1,
+        data = dict(snapshot_id='s', profile='openkodo', file='a.py', start=1, end=1,
                     runs=['a', 'b'], question='为什么？')
         data.update(changes)
         return data
@@ -193,7 +193,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(result['unknowns']), 3)
         self.assertFalse(result['hypotheses'])
 
-    @patch.dict(os.environ, DASHSCOPE_API_KEY='test-secret', DEEPSEEK_API_KEY='test-secret')
+    @patch.dict(os.environ, OPENKODO_API_KEY='test-secret', DEEPSEEK_API_KEY='test-secret')
     @patch('reader.HTTPSConnection')
     def test_both_providers(self, connection):
         before = deepcopy(self.graph)
@@ -202,7 +202,7 @@ class EvidenceTests(unittest.TestCase):
         answer = dict(facts=[dict(text='测试', refs=['A#1'])])
         response.read.return_value = json.dumps(dict(choices=[dict(message=dict(content=json.dumps(answer)))]))
         contexts = []
-        for profile, model in [('qwen', 'qwen-plus'), ('deepseek', 'deepseek-v4-flash')]:
+        for profile, model in [('openkodo', 'glm-5.3'), ('deepseek', 'deepseek-v4-flash')]:
             data = self.question(profile=profile)
             data['stamp'] = reader.respond(self.graph, data, True)['stamp']
             result = reader.respond(self.graph, data, False)
@@ -215,28 +215,32 @@ class EvidenceTests(unittest.TestCase):
             self.assertNotIn('test-secret', str(reader.profiles()))
             body = json.loads(body)
             self.assertEqual(body['model'], model)
-            if profile == 'qwen':
-                self.assertIs(body['enable_thinking'], False)
+            if profile == 'openkodo':
+                connection.assert_called_with('api.openkodo.ai', timeout=120)
+                self.assertEqual(path, '/v1/chat/completions')
+                self.assertNotIn('enable_thinking', body)
+                self.assertNotIn('thinking', body)
             else:
+                connection.assert_called_with('api.deepseek.com', timeout=35)
                 self.assertEqual(body['thinking'], {'type': 'disabled'})
             contexts.append(body['messages'])
         self.assertEqual(contexts[0], contexts[1])
         self.assertEqual(self.graph, before)
 
-    @patch.dict(os.environ, DASHSCOPE_API_KEY='test-secret')
+    @patch.dict(os.environ, OPENKODO_API_KEY='test-secret')
     @patch('reader.HTTPSConnection')
     def test_provider_failure_is_bounded(self, connection):
         response = connection.return_value.getresponse.return_value
         response.status = 400
         response.read.return_value = b'{"error":{"code":"InvalidParameter","message":"test-secret"}}'
         with self.assertRaisesRegex(RuntimeError, '400.*InvalidParameter') as error:
-            reader.complete('qwen', '{}')
+            reader.complete('openkodo', '{}')
         self.assertNotIn('test-secret', str(error.exception))
         response.status = 200
         response.read.return_value = b'not json'
         with self.assertRaisesRegex(RuntimeError, 'JSON'):
-            reader.complete('qwen', '{}')
+            reader.complete('openkodo', '{}')
         self.assertEqual(connection.return_value.request.call_count, 2)
-        with patch.dict(os.environ, DASHSCOPE_API_KEY=''):
-            with self.assertRaisesRegex(ValueError, 'DASHSCOPE_API_KEY'):
-                reader.complete('qwen', '{}')
+        with patch.dict(os.environ, OPENKODO_API_KEY=''):
+            with self.assertRaisesRegex(ValueError, 'OPENKODO_API_KEY'):
+                reader.complete('openkodo', '{}')
