@@ -1,6 +1,6 @@
 # CodeAtlas V0.5 · C 阶段验收单
 
-**2026-12-24 六项问题已修复并自测，待用户复验。** [修复提交 6fe999c](https://github.com/1537180297-crypto/codeatlas/commit/6fe999c2e660f92832c4edcc347d7fc162ff5de8) · [首次交付](https://github.com/1537180297-crypto/codeatlas/tree/f141f5ac8f438fdbfbc92eaae95fb6ace49c72e4) · [实施计划](IMPLEMENTATION_PLAN.md#stage-c) · [三次运行证据](phase-c-evidence.json)
+**2026-12-24 用户复验通过。** [修复提交 6fe999c](https://github.com/1537180297-crypto/codeatlas/commit/6fe999c2e660f92832c4edcc347d7fc162ff5de8) · [首次交付](https://github.com/1537180297-crypto/codeatlas/tree/f141f5ac8f438fdbfbc92eaae95fb6ace49c72e4) · [实施计划](IMPLEMENTATION_PLAN.md#stage-c) · [三次运行证据](phase-c-evidence.json)
 
 ## 审查问题复验
 
@@ -67,4 +67,4 @@ node --test test_playback.js
 - Playwright 实测以上跳转与回放。浏览器工具限制直接打开 file 协议。通过一次性静态服务加载 `reports/web/c-greet/atlas.html` 后，服务关闭并断开浏览器网络，仍可切换输入、跳转到第 564 行和返回第 562 行。未验证双击打开。
 - `verify_c.py` 更新 c-greet 报告和 reports/phase-c-evidence.json，每次重新分配运行编号。如需重建 A、B 样例，按 [A 阶段](PHASE_A.md) 和 [B 阶段](PHASE_B.md) 运行对应脚本。独立导入的随机编号只适用于本机。
 
-**用户结论待确认。** C 分支尚未合入 main，未开始 D 阶段。
+**用户结论**　2026-12-24 用户确认 C 阶段验收通过，对应交付版本 [46e126b](https://github.com/1537180297-crypto/codeatlas/commit/46e126ba29140de0034236637f65df238fd27d40)。
