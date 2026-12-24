@@ -1,6 +1,17 @@
 # CodeAtlas V0.5 · C 阶段验收单
 
-**2026-12-24 开发自测完成，待用户验收。** [代码 f5eb4bf](https://github.com/1537180297-crypto/codeatlas/commit/f5eb4bf78dcf0aafd3c15eacb6700f06b1e647d9) · [实施计划](IMPLEMENTATION_PLAN.md#stage-c) · [三次运行证据](phase-c-evidence.json)
+**2026-12-24 六项问题已修复并自测，待用户复验。** [修复提交 6fe999c](https://github.com/1537180297-crypto/codeatlas/commit/6fe999c2e660f92832c4edcc347d7fc162ff5de8) · [首次交付](https://github.com/1537180297-crypto/codeatlas/tree/f141f5ac8f438fdbfbc92eaae95fb6ace49c72e4) · [实施计划](IMPLEMENTATION_PLAN.md#stage-c) · [三次运行证据](phase-c-evidence.json)
+
+## 审查问题复验
+
+| 编号 | 操作与结果 |
+| --- | --- |
+| BUG-01 | 在[带行为索引的 appdirs](http://127.0.0.1:8765/report/3935160d0aea4a208192e88754ccd634/atlas.html) 搜索 log，选调用 #33–41。播放器只显示 9 条，整次运行仍命中 #71，调用链保留。点核对卡片或对应步骤能跳到 appdirs.py 第 408 行并恢复整段。返回可恢复原实例。重新搜索也能复用整次运行。b-click 首批选 #14–22 后仍提示含未唯一定位的事件。 |
+| BUG-02 | 用本地 HTTP 测试模拟写好快照后执行中断，历史状态转为静态，可继续读源码。另测启动时恢复遗留等待记录。浏览器加载受控的跨版本响应时拒绝混入事件，同时显示「未加载运行结果」。 |
+| BUG-03 | 可信本地脚本的进入事件缺少文件名时，按节点核对。浏览器实测本地 --launch 样例的 main.py 第 1 行入口标出 #1。 |
+| BUG-04 | 无关键判断的九步路线默认展示七步，保留末步，另两步可展开。 |
+| BUG-05 | c-greet 在运行事件页切换到帮助场景后保持标签页，用方向键从 #734 到 #735 再返回 #734。关键行下拉框优先列出路线命中，帮助场景显示 7 个位置。b-cache 固定第 23 列后点 #2，静态列表和位置提示都保留该调用点。 |
+| BUG-06 | 已备份旧报告并运行 `verify_b.py --fresh`。交付时[体验补选](http://127.0.0.1:8765/report/b-first/atlas.html)仅有首批运行 `16b875c57ff346679da4901e79785586`，共 249 条事件。实际补选一次后该报告会保留两次运行。如需再体验，可重跑该命令，会替换同名样例。 |
 
 ## 从三种输入开始
 
@@ -52,7 +63,7 @@ node --test test_playback.js
 .\.venv\Scripts\python.exe serve.py --open
 ~~~
 
-- 59 项 Python 测试中，Windows 通过 58 项，POSIX 权限项在 Linux 容器中单独通过。4 项 Node 测试和两份脚本语法检查通过。可信缓存 demo 输出 72、4 条事件。隔离集成测试结束后未见遗留的 CodeAtlas 容器。
+- 修复后 61 项 Python 测试中，Windows 开启隔离集成测试通过 60 项，POSIX 权限项在 Linux 容器中单独通过。7 项 Node 测试和两份脚本语法检查通过。首次交付时可信缓存 demo 输出 72、4 条事件。
 - Playwright 实测以上跳转与回放。浏览器工具限制直接打开 file 协议。通过一次性静态服务加载 `reports/web/c-greet/atlas.html` 后，服务关闭并断开浏览器网络，仍可切换输入、跳转到第 564 行和返回第 562 行。未验证双击打开。
 - `verify_c.py` 更新 c-greet 报告和 reports/phase-c-evidence.json，每次重新分配运行编号。如需重建 A、B 样例，按 [A 阶段](PHASE_A.md) 和 [B 阶段](PHASE_B.md) 运行对应脚本。独立导入的随机编号只适用于本机。
 
