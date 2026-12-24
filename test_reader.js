@@ -21,16 +21,71 @@ test('源码引用保留最内层函数，事件引用切换到对应运行',()=
 });
 
 test('选区排除下一行行首，并允许在源码区外松开',()=>{
-  const rows=[562,563,564].map(n=>({firstChild:{textContent:String(n)}}));
-  rows.forEach((row,i)=>Object.assign(row,{nodeType:1,closest:()=>row,previousElementSibling:rows[i-1]}));
+  const rows=[562,563,564].map(n=>{
+    const row={nodeType:1};
+    const span={nodeType:1,textContent:String(n),closest:()=>row};
+    const text={nodeType:3,textContent:'code',parentElement:row};
+    span.nextSibling=text;
+    row.firstChild=span;
+    row.closest=()=>row;
+    return row;
+  });
+  rows.forEach((row,i)=>{row.previousElementSibling=rows[i-1]});
   const box={childElementCount:3,children:rows,firstElementChild:rows[0],lastElementChild:rows[2]};
   const range={startContainer:rows[0],endContainer:rows[1],endOffset:0,intersectsNode:()=>true};
   assert.deepEqual([...reader.selectedRows(range,box)],[562,562]);
+  range.endOffset=1;
+  assert.deepEqual([...reader.selectedRows(range,box)],[562,562]);
+  range.endContainer=rows[1].firstChild;
+  range.endOffset=2;
+  assert.deepEqual([...reader.selectedRows(range,box)],[562,562]);
+  range.endContainer=rows[1].firstChild.nextSibling;
+  range.endOffset=0;
+  assert.deepEqual([...reader.selectedRows(range,box)],[562,562]);
+  range.endOffset=2;
+  assert.deepEqual([...reader.selectedRows(range,box)],[562,563]);
   range.endContainer={nodeType:1,closest:()=>null};
   assert.deepEqual([...reader.selectedRows(range,box)],[562,564]);
   range.endContainer=box;
   range.endOffset=2;
   assert.deepEqual([...reader.selectedRows(range,box)],[562,563]);
+  assert.equal(reader.codeRow({nodeType:1,closest:()=>null}),null);
+  assert.equal(reader.codeRow(rows[0].firstChild),rows[0]);
+});
+
+test('滚动容器拖出可视区外时按当前可见行裁剪，而非整文件首尾',()=>{
+  const rows=Array.from({length:20},(_,i)=>{
+    const row={firstChild:{textContent:String(i+1)},nodeType:1,offsetTop:i*20,offsetHeight:20};
+    row.closest=()=>row;
+    row.previousElementSibling=null;
+    return row;
+  });
+  rows.forEach((r,i)=>{r.previousElementSibling=rows[i-1]});
+  const box={childElementCount:20,children:rows,firstElementChild:rows[0],lastElementChild:rows[19],
+    scrollTop:100,clientHeight:100};
+  const outside={nodeType:1,closest:()=>null};
+  assert.deepEqual([...reader.selectedRows(
+    {startContainer:outside,endContainer:rows[8],endOffset:2,intersectsNode:()=>true},box)],[6,9]);
+  assert.deepEqual([...reader.selectedRows(
+    {startContainer:rows[6],endContainer:outside,endOffset:0,intersectsNode:()=>true},box)],[7,10]);
+});
+
+test('回答卡片在运行列表变动后不因缺少 run 对象崩溃',()=>{
+  const appended=[];
+  const makeEl=tag=>{
+    const el={tag,textContent:'',children:[],append(...xs){this.children.push(...xs)}};
+    return el;
+  };
+  Object.assign(reader,{
+    g:{snapshot_id:'s',runs:[]},
+    runLabel:r=>r.test_id,
+    document:{createElement:makeEl},
+    $:()=>({prepend(el){appended.push(el)}})
+  });
+  reader.renderAnswer({question:'q',file:'a.py',start:1,end:2,snapshot_id:'s',runs:['missing-id']},
+    'glm-5.3',{facts:[],hypotheses:[],unknowns:['u']});
+  assert.equal(appended.length,1);
+  assert.ok(appended[0].children.some(c=>c.textContent.includes('missing-id')));
 });
 
 test('优先当前有效场景，未执行时默认仅源码',()=>{

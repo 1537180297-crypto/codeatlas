@@ -48,8 +48,55 @@
       }
     }
   },
+  "revised_input": {
+    "question": "为什么两次都进了帮助回调，只有一次提前退出？请分别引用两次运行事件和源码条件。",
+    "source": {
+      "L560": "    def show_help(ctx: Context, param: Parameter, value: bool) -> None:",
+      "L561": "        \"\"\"Callback that print the help page on ``<stdout>`` and exits.\"\"\"",
+      "L562": "        if value and not ctx.resilient_parsing:",
+      "L563": "            echo(ctx.get_help(), color=ctx.color)",
+      "L564": "            ctx.exit()"
+    },
+    "runs": {
+      "A": {
+        "label": "greet",
+        "status": "passed",
+        "reason": null,
+        "exit_code": 0,
+        "truncated": false,
+        "total_events": 4,
+        "events_truncated": false,
+        "events": {
+          "A#331": "line L560 · help_option frame=330 parent=319",
+          "A#773": "call L560 · help_option.<locals>.show_help frame=773 parent=740",
+          "A#774": "line L562 · help_option.<locals>.show_help frame=773 parent=740",
+          "A#775": "return L562 · help_option.<locals>.show_help frame=773 parent=740"
+        }
+      },
+      "B": {
+        "label": "greet --help",
+        "status": "passed",
+        "reason": null,
+        "exit_code": 0,
+        "truncated": false,
+        "total_events": 7,
+        "events_truncated": false,
+        "events": {
+          "B#331": "line L560 · help_option frame=330 parent=319",
+          "B#733": "call L560 · help_option.<locals>.show_help frame=733 parent=700",
+          "B#734": "line L562 · help_option.<locals>.show_help frame=733 parent=700",
+          "B#735": "line L563 · help_option.<locals>.show_help frame=733 parent=700",
+          "B#1485": "line L564 · help_option.<locals>.show_help frame=733 parent=700",
+          "B#1502": "raise L564 · help_option.<locals>.show_help frame=733 parent=700",
+          "B#1503": "unwind L564 · help_option.<locals>.show_help frame=733 parent=700"
+        }
+      }
+    }
+  },
   "results": {
     "deepseek-v4-flash": {
+      "input_version": "input",
+      "note": "早期输入（不含 qualname/frame_id）实测记录；补齐事件上下文后待同输入复验对照。",
       "displayed": {
         "facts": [
           {
@@ -119,7 +166,85 @@
       }
     },
     "qwen-plus": {
-      "http_status": 400
+      "input_version": "input",
+      "http_status": 400,
+      "note": "已由 OpenKodo glm-5.3 替代，保留早期失败记录备查。"
+    },
+    "glm-5.3": {
+      "provider": "openkodo",
+      "input_version": "revised_input",
+      "elapsed_seconds_approx": 48,
+      "displayed": {
+        "facts": [
+          {
+            "text": "两次运行都先在外层 help_option(frame=330) 执行了 L560 的 def 行，这只是定义 show_help，不等于进入；真正进入回调由 call 事件确认",
+            "refs": [
+              "L560",
+              "A#331",
+              "B#331",
+              "A#773",
+              "B#733"
+            ]
+          },
+          {
+            "text": "运行 A：show_help(frame=773) 执行 L562 条件判断后在 L562 正常 return，没有 L563/L564 的任何事件，也没有 raise/unwind",
+            "refs": [
+              "L562",
+              "A#774",
+              "A#775"
+            ]
+          },
+          {
+            "text": "运行 B：show_help(frame=733) 依次执行 L562、L563 的 echo、L564，随后 L564 出现 raise 并 unwind，即以异常方式退出该帧",
+            "refs": [
+              "L562",
+              "L563",
+              "L564",
+              "B#734",
+              "B#735",
+              "B#1485",
+              "B#1502",
+              "B#1503"
+            ]
+          },
+          {
+            "text": "源码条件在 L562：if value and not ctx.resilient_parsing:，条件为真才会执行 L563 输出帮助并在 L564 调用 ctx.exit()",
+            "refs": [
+              "L562",
+              "L563",
+              "L564"
+            ]
+          }
+        ],
+        "hypotheses": [
+          {
+            "text": "运行 A 的命令是 greet（未传 --help），推测 L562 条件为假（最可能是 value 为 False），因此跳过分支并正常返回，不发生提前退出",
+            "refs": [
+              "L562",
+              "A#775"
+            ]
+          },
+          {
+            "text": "运行 B 的命令是 greet --help，推测 value 为 True 且 ctx.resilient_parsing 为 False，L562 条件为真，进入分支执行",
+            "refs": [
+              "L562",
+              "B#735"
+            ]
+          },
+          {
+            "text": "L564 的 ctx.exit() 引发异常（B#1502 的 raise），推测这就是 B 提前退出的机制：通过异常 unwind 而非正常 return 结束",
+            "refs": [
+              "L564",
+              "B#1502",
+              "B#1503"
+            ]
+          }
+        ],
+        "unknowns": [
+          "value 与 ctx.resilient_parsing 在两次运行中的实际取值未被记录，无法确认 A 中条件为假的具体原因（value 为假还是 resilient_parsing 为真）",
+          "B#1502 抛出的异常类型及其后续如何被处理并转化为进程退出，没有事件记录"
+        ]
+      }
     }
   }
 }

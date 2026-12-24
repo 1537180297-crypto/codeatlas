@@ -20,16 +20,39 @@ async function readReply(response){
   return result;
 }
 
-// Range 的结束位置不属于选区。区外松开时将两端限制在可见源码节点内。
+function edgeRow(box,bottom){
+  if(!box.clientHeight) return bottom?box.lastElementChild:box.firstElementChild;
+  const top=box.scrollTop, end=top+box.clientHeight;
+  const rows=[...box.children];
+  if(bottom){
+    for(let i=rows.length-1; i>=0; i--) if(rows[i].offsetTop<end) return rows[i];
+    return box.lastElementChild;
+  }
+  return rows.find(r=>r.offsetTop+r.offsetHeight>top)||box.firstElementChild;
+}
+
+function emptyRowEnd(range,last){
+  const node=range.endContainer;
+  if(node===last) return range.endOffset<=1;
+  if(node===last.firstChild || node.parentNode===last.firstChild) return true;
+  if(range.endOffset!==0) return false;
+  const firstCode=last.firstChild?.nextSibling;
+  return !firstCode || node===firstCode || (node.parentNode===firstCode && node===firstCode.firstChild);
+}
+
+function codeRow(node){
+  return (node?.nodeType===1?node:node?.parentElement)?.closest('#code > div')||null;
+}
+
+// Range 的结束位置不属于选区。区外松开时将两端限制在当前可见源码行内。
 function selectedRows(range,box){
   if(!box.childElementCount || !range.intersectsNode(box)) return null;
-  const row=node=>(node.nodeType===1?node:node.parentElement)?.closest('#code > div');
   const first=range.startContainer===box?box.children[range.startOffset]:
-    row(range.startContainer)||box.firstElementChild;
-  let last=range.endContainer===box?box.children[range.endOffset-1]:row(range.endContainer);
+    codeRow(range.startContainer)||edgeRow(box,false);
+  let last=range.endContainer===box?box.children[range.endOffset-1]:codeRow(range.endContainer);
   if(range.endContainer!==box){
-    if(!last) last=box.lastElementChild;
-    else if(range.endOffset===0 && last!==first) last=last.previousElementSibling;
+    if(!last) last=edgeRow(box,true);
+    else if(last!==first && emptyRowEnd(range,last)) last=last.previousElementSibling;
   }
   if(!first || !last) return null;
   const start=Number(first.firstChild.textContent), end=Number(last.firstChild.textContent);
@@ -76,7 +99,7 @@ function renderAnswer(data,model,answer){
   add('small',model+' · '+data.file+' L'+data.start+'–'+data.end+' · '+data.snapshot_id);
   data.runs.forEach((id,i)=>{
     const r=g.runs.find(x=>x.run_id===id);
-    add('small','AB'[i]+' · '+runLabel(r)+' · '+id+' / '+r.scenario_id);
+    add('small','AB'[i]+' · '+(r?runLabel(r)+' · '+id+' / '+r.scenario_id:id));
   });
   for(const [group,label] of [['facts','事实'],['hypotheses','推测'],['unknowns','未知']]){
     if(!answer[group].length) continue;
@@ -157,7 +180,9 @@ async function initReader(){
   $('useLine').onclick=useCurrent;
   panel.oninput=clearPreview;
   let dragging=false;
-  code.addEventListener('mousedown',e=>{dragging=e.button===0});
+  code.addEventListener('mousedown',e=>{
+    dragging=e.button===0 && !!codeRow(e.target);
+  });
   document.addEventListener('mouseup',()=>{
     if(!dragging) return;
     dragging=false;
@@ -191,8 +216,13 @@ async function initReader(){
     controls.forEach(el=>el.disabled=true);
     state.textContent=send?'正在请求 '+profile.model+'…':'正在本机核对选区…';
     try{
-      const res=await fetch(send?'ask':'preview',{method:'POST',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      let res;
+      try{
+        res=await fetch(send?'ask':'preview',{method:'POST',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      }catch{
+        throw Error('无法连接问答服务');
+      }
       const result=await readReply(res);
       if(send){
         renderAnswer(data,profile.model,result);
@@ -206,8 +236,7 @@ async function initReader(){
       }
     }catch(err){
       clearPreview();
-      const reason=err instanceof TypeError?'无法连接问答服务':err.message;
-      state.textContent=reason+'。'+(send?'请重新预览后再发送。':'')+'可继续查看源码与回放。';
+      state.textContent=(err.message||'问答请求失败')+'。'+(send?'请重新预览后再发送。':'')+'可继续查看源码与回放。';
     }finally{
       busy=false;
       controls.forEach(el=>el.disabled=false);

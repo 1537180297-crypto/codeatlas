@@ -86,7 +86,8 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(result['facts']), 12)
         self.assertEqual(len(result['unknowns']), 2)
         self.assertIn('缺变量', result['unknowns'])
-        self.assertIn('12', result['unknowns'][0])
+        self.assertIn('事实超过 12 条', result['unknowns'][0])
+        self.assertNotIn('facts', result['unknowns'][0])
 
     @patch('reader.HTTPSConnection')
     def test_key_and_fenced_json(self, connection):
@@ -113,6 +114,9 @@ class EvidenceTests(unittest.TestCase):
             self.assertIn(code, str(reader.service_error(response)))
             self.assertIn('req-1', log.call_args.args)
             self.assertNotIn('private', str(log.call_args))
+        no_headers = Mock(status=400, headers=None)
+        no_headers.read.return_value = b'{"error":{"code":"bad"}}'
+        self.assertIn('bad', str(reader.service_error(no_headers)))
 
     @patch('reader.complete')
     def test_http_routes(self, complete):
@@ -148,6 +152,7 @@ class EvidenceTests(unittest.TestCase):
                 request(ask, 400, data)
                 with serve.ASKING:
                     request(ask, 409, data)
+                    self.assertIn('stamp', request(preview, 200, data))
                 data['stamp'] = request(preview, 200, data)['stamp']
                 complete.assert_not_called()
                 complete.return_value = {'unknowns': ['缺条件']}
@@ -218,10 +223,12 @@ class EvidenceTests(unittest.TestCase):
             if profile == 'openkodo':
                 connection.assert_called_with('api.openkodo.ai', timeout=120)
                 self.assertEqual(path, '/v1/chat/completions')
+                self.assertEqual(body['max_tokens'], 4000)
                 self.assertNotIn('enable_thinking', body)
                 self.assertNotIn('thinking', body)
             else:
                 connection.assert_called_with('api.deepseek.com', timeout=35)
+                self.assertEqual(body['max_tokens'], 1400)
                 self.assertEqual(body['thinking'], {'type': 'disabled'})
             contexts.append(body['messages'])
         self.assertEqual(contexts[0], contexts[1])

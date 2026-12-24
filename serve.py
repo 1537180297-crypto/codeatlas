@@ -90,12 +90,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(page.read_bytes())
         self.send_error(404)
 
+    def drain(self):
+        # 提前拒绝 POST 时读掉少量未读请求体，避免 Windows 关连接触发 TCP RST 导致客户端收不到错误响应。
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            return
+        if 0 < size <= 65536:
+            self.rfile.read(size)
+
     def answer(self, key, preview):
-        if not ASKING.acquire(False):
+        if not preview and not ASKING.acquire(False):
+            self.drain()
             return self.send({'error': '已有问答进行中，请稍后再试'}, status=409)
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= 16384:
+                self.drain()
                 raise ValueError('问答请求为空或过长')
             data = json.loads(self.rfile.read(size))
             graph = json.loads((STORE/key/'atlas.json').read_bytes())
@@ -107,7 +118,8 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError as exc:
             return self.send({'error': str(exc)}, status=502)
         finally:
-            ASKING.release()
+            if not preview:
+                ASKING.release()
         self.send(result)
 
     def do_POST(self):
@@ -116,14 +128,17 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get('Host') != ADDRESS or self.headers.get('Origin') != 'http://' + ADDRESS
                 or (self.path != '/import' and not check and not qa)
                 or self.headers.get_content_type() != 'application/json'):
+            self.drain()
             return self.send_error(403)
         if qa:
             return self.answer(qa[1], qa[2] == 'preview')
         if not BUSY.acquire(False):
+            self.drain()
             return self.send({'error': '已有导入或补选正在进行，请稍后重试'}, status=409)
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= 512:
+                self.drain()
                 raise ValueError('链接过长或为空')
             source = json.loads(self.rfile.read(size))
             if check:
