@@ -122,6 +122,7 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <option value="explain">跨文件解释</option><option value="compare">对照候选入口</option>
 <option value="selection">仅问源码选区</option></select>
 <label id="pinLabel"><input type="checkbox" id="pinSource" style="width:auto"> 包含当前选区</label></div>
+<label id="featureLabel" hidden><input type="checkbox" id="pinFeature" style="width:auto"> 优先查当前功能 <span id="pinnedTrigger"></span></label>
 <div id="candidateBox" hidden><small>可选 1–5 项，留空按问题检索。少于两项时会补充项目入口或高频出处供比较。</small>
 <select multiple size="4" id="qaCandidates" aria-label="指定候选入口"></select></div>
 <div id="sourceBox" class="row"><button id="useLine">取当前行及前后两行</button><strong id="qaFile"></strong>

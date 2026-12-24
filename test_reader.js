@@ -102,3 +102,36 @@ test('HTML 错误页只展示状态码，JSON 错误保留说明',async()=>{
   await assert.rejects(reader.readReply(new Response('<html>',{status:403})),/HTTP 403/);
   await assert.rejects(reader.readReply(new Response('{"error":"正在处理"}',{status:409})),/正在处理/);
 });
+
+test('补查确认只标出新增片段和新增事件',()=>{
+  const before={sources:{S1:{}},runs:{C:{events:{'C#1':'line'}}}};
+  const after={sources:{S1:{},S2:{file:'other.py',lines:{'S2:L4':'a','S2:L5':'b'}}},
+    runs:{C:{events:{'C#1':'line','C#8':'return'}}}};
+  assert.deepEqual([...reader.addedEvidence(before,after)],['other.py S2:L4–S2:L5','C#8']);
+});
+
+test('候选对照和三场景回答只要求当前模式字段，跨文件引用可定位',()=>{
+  const cards=[], jumps=[];
+  const makeEl=tag=>({tag,textContent:'',children:[],append(el){this.children.push(el)}});
+  const node={id:'entry',file:'lib.py',line:1,end:8};
+  const site={site_id:'site',file:'lib.py',line:4};
+  Object.assign(reader,{
+    g:{snapshot_id:'s',runs:[],nodes:[node],sources:{'lib.py':'code'}},
+    sites:new Map([['site',site]]),show:(...args)=>jumps.push(args),
+    document:{createElement:makeEl},$:()=>({prepend:el=>cards.push(el),scrollIntoView(){}})
+  });
+  const ref={snapshot_id:'s',key:'C1',file:'lib.py',line:4,site_id:'site'};
+  const data={question:'q',snapshot_id:'s',runs:['a','b','c']};
+  const item={text:'<script>不可执行</script>',kind:'hypothesis',refs:[ref]};
+  reader.renderAnswer({...data,mode:'compare'},'model',{candidates:[
+    {...item,id:'F1',trigger:'save',recommended:true}],unknowns:[]});
+  reader.renderAnswer({...data,mode:'explain'},'model',{steps:[item],unknowns:[]});
+  assert.ok(cards[0].children.some(el=>el.textContent.includes('建议先看')));
+  for(const card of cards){
+    assert.ok(card.children.some(el=>el.textContent.startsWith('C · c')));
+    const p=card.children.find(el=>el.tag==='p');
+    assert.ok(p.textContent.includes('<script>'));
+    p.children[0].onclick();
+  }
+  assert.deepEqual(jumps,[[node,4,site],[node,4,site]]);
+});

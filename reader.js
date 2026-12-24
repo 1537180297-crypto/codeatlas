@@ -151,6 +151,19 @@ async function initReader(){
   }
   $('model').value=(profiles.find(p=>p.configured)||profiles[0]).id;
   let preview=null, busy=false;
+  function updateFeature(){
+    $('featureLabel').hidden=!current || $('qaMode').value!=='explain';
+    $('pinnedTrigger').textContent=current?.trigger||'';
+  }
+  new MutationObserver(()=>{
+    if($('pinFeature').checked && $('pinFeature').value!==current?.feature_id){
+      $('pinFeature').checked=false;
+      clearPreview();
+    }
+    updateFeature();
+  }).observe($('title'),{childList:true,subtree:true});
+  $('pinFeature').onchange=()=>{$('pinFeature').value=current?.feature_id||''};
+  updateFeature();
   function clearPreview(){
     preview=null;
     $('ask').disabled=true;
@@ -191,6 +204,7 @@ async function initReader(){
   }
   function modeChanged(){
     const mode=$('qaMode').value;
+    updateFeature();
     $('candidateBox').hidden=mode!=='compare';
     $('pinLabel').hidden=mode==='selection';
     $('runC').hidden=mode==='selection';
@@ -266,6 +280,7 @@ async function initReader(){
     if(mode==='selection') Object.assign(data,source);
     else if($('pinSource').checked) data.selection=source;
     if(mode==='compare') data.feature_ids=Array.from($('qaCandidates').selectedOptions,o=>o.value);
+    if(mode==='explain' && $('pinFeature').checked) data.feature_ids=[$('pinFeature').value];
     if(selected.some((id,i)=>id && i && !selected[i-1])){
       state.textContent='请按 A、B、C 顺序选择运行。';
       return;

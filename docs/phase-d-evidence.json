@@ -246,5 +246,998 @@
         ]
       }
     }
+  },
+  "round2": {
+    "commit": "d6fe33958971bc3ff51d0e10ef46f7bfef4f002f",
+    "snapshot_id": "local@38917da28db43787abab1ae4214b4093fb69d2c79d97fb599127ca8939b1563a",
+    "cases": {
+      "explain": {
+        "input": {
+          "mode": "explain",
+          "question": "为什么默认运行会进入业务函数，传入 --help 会提前退出，而关闭自动帮助后再传 --help 又会报错？请分别引用三次运行事件、关键条件与测试断言。",
+          "candidates": {
+            "F1": {
+              "trigger": "--help",
+              "basis": "触发词匹配",
+              "refs": [
+                "S1:L564",
+                "S1:L560",
+                "S1:L562",
+                "S8:L1489",
+                "S9:L573"
+              ]
+            },
+            "F2": {
+              "trigger": "--help",
+              "basis": "触发词匹配",
+              "refs": [
+                "S2:L452"
+              ]
+            }
+          },
+          "sources": {
+            "S1": {
+              "file": "src/click/decorators.py",
+              "lines": {
+                "S1:L560": "    def show_help(ctx: Context, param: Parameter, value: bool) -> None:",
+                "S1:L561": "        \"\"\"Callback that print the help page on ``<stdout>`` and exits.\"\"\"",
+                "S1:L562": "        if value and not ctx.resilient_parsing:",
+                "S1:L563": "            echo(ctx.get_help(), color=ctx.color)",
+                "S1:L564": "            ctx.exit()",
+                "S1:L565": "",
+                "S1:L566": "    if not param_decls:",
+                "S1:L567": "        param_decls = (\"--help\",)",
+                "S1:L568": ""
+              }
+            },
+            "S2": {
+              "file": "src/click/core.py",
+              "lines": {
+                "S2:L448": "        if help_option_names is None:",
+                "S2:L449": "            if parent is not None:",
+                "S2:L450": "                help_option_names = parent.help_option_names",
+                "S2:L451": "            else:",
+                "S2:L452": "                help_option_names = [\"--help\"]",
+                "S2:L453": "",
+                "S2:L454": "        #: The names for the help options.",
+                "S2:L455": "        self.help_option_names = help_option_names",
+                "S2:L456": ""
+              }
+            },
+            "S3": {
+              "file": "test_codeatlas_greet.py",
+              "lines": {
+                "S3:L5": "def test_default():",
+                "S3:L6": "    calls = []",
+                "S3:L7": "",
+                "S3:L8": "    @click.command(add_help_option=True)",
+                "S3:L9": "    def greet():",
+                "S3:L10": "        calls.append(1)",
+                "S3:L11": "        click.echo(\"OK\")",
+                "S3:L12": "",
+                "S3:L13": "    result = CliRunner().invoke(greet, [])",
+                "S3:L14": "    assert result.exit_code == 0",
+                "S3:L15": "    assert len(calls) == 1",
+                "S3:L16": "    assert result.output == 'OK\\n'"
+              }
+            },
+            "S4": {
+              "file": "test_codeatlas_greet.py",
+              "lines": {
+                "S4:L19": "def test_help():",
+                "S4:L20": "    calls = []",
+                "S4:L21": "",
+                "S4:L22": "    @click.command(add_help_option=True)",
+                "S4:L23": "    def greet():",
+                "S4:L24": "        calls.append(1)",
+                "S4:L25": "        click.echo(\"OK\")",
+                "S4:L26": "",
+                "S4:L27": "    result = CliRunner().invoke(greet, ['--help'])",
+                "S4:L28": "    assert result.exit_code == 0",
+                "S4:L29": "    assert len(calls) == 0",
+                "S4:L30": "    assert result.output == 'Usage: greet [OPTIONS]\\n\\nOptions:\\n  --help  Show this message and exit.\\n'"
+              }
+            },
+            "S5": {
+              "file": "test_codeatlas_greet.py",
+              "lines": {
+                "S5:L33": "def test_disabled():",
+                "S5:L34": "    calls = []",
+                "S5:L35": "",
+                "S5:L36": "    @click.command(add_help_option=False)",
+                "S5:L37": "    def greet():",
+                "S5:L38": "        calls.append(1)",
+                "S5:L39": "        click.echo(\"OK\")",
+                "S5:L40": "",
+                "S5:L41": "    result = CliRunner().invoke(greet, ['--help'])",
+                "S5:L42": "    assert result.exit_code == 2",
+                "S5:L43": "    assert len(calls) == 0",
+                "S5:L44": "    assert result.output == \"Usage: greet [OPTIONS]\\n\\nError: No such option '--help'.\\n\""
+              }
+            },
+            "S6": {
+              "file": "src/click/core.py",
+              "lines": {
+                "S6:L1159": "        help_option_names = self.get_help_option_names(ctx)",
+                "S6:L1160": "",
+                "S6:L1161": "        if not help_option_names or not self.add_help_option:",
+                "S6:L1162": "            return None",
+                "S6:L1163": ""
+              }
+            },
+            "S7": {
+              "file": "src/click/parser.py",
+              "lines": {
+                "S7:L365": "    ) -> None:",
+                "S7:L366": "        if opt not in self._long_opt:",
+                "S7:L367": "            raise NoSuchOption(opt, possibilities=self._long_opt, ctx=self.ctx)",
+                "S7:L368": "",
+                "S7:L369": "        option = self._long_opt[opt]"
+              }
+            },
+            "S8": {
+              "file": "src/click/core.py",
+              "lines": {
+                "S8:L1488": "            try:",
+                "S8:L1489": "                with self.make_context(prog_name, args, **extra) as ctx:",
+                "S8:L1490": "                    rv = self.invoke(ctx)"
+              }
+            },
+            "S9": {
+              "file": "src/click/decorators.py",
+              "lines": {
+                "S9:L572": "    kwargs.setdefault(\"help\", _(\"Show this message and exit.\"))",
+                "S9:L573": "    kwargs.setdefault(\"callback\", show_help)",
+                "S9:L574": ""
+              }
+            }
+          },
+          "sites": {
+            "C1": {
+              "source": "S1:L563",
+              "caller": "src/click/decorators.py:560:5",
+              "callee": "echo",
+              "status": "resolved",
+              "targets": [
+                "src/click/utils.py:246:1"
+              ],
+              "basis": "显式导入 .utils (L15)"
+            },
+            "C2": {
+              "source": "S3:L8",
+              "caller": "test_codeatlas_greet.py:5:1",
+              "callee": "click.command",
+              "status": "unknown",
+              "targets": [],
+              "basis": "显式导入 click (L1)，仓库内未定位导出定义"
+            },
+            "C3": {
+              "source": "S3:L10",
+              "caller": "test_codeatlas_greet.py:9:5",
+              "callee": "calls.append",
+              "status": "unknown",
+              "targets": [],
+              "basis": "形参或局部赋值，运行时目标未知"
+            },
+            "C4": {
+              "source": "S3:L11",
+              "caller": "test_codeatlas_greet.py:9:5",
+              "callee": "click.echo",
+              "status": "unknown",
+              "targets": [],
+              "basis": "显式导入 click (L1)，仓库内未定位导出定义"
+            },
+            "C5": {
+              "source": "S3:L13",
+              "caller": "test_codeatlas_greet.py:5:1",
+              "callee": "CliRunner().invoke",
+              "status": "unknown",
+              "targets": [],
+              "basis": "间接调用或动态表达式，目标未知"
+            },
+            "C6": {
+              "source": "S3:L13",
+              "caller": "test_codeatlas_greet.py:5:1",
+              "callee": "CliRunner",
+              "status": "unknown",
+              "targets": [],
+              "basis": "显式导入 click.testing (L2)，仓库内未定位导出定义"
+            }
+          },
+          "runs": {
+            "A": {
+              "label": "greet",
+              "test": "test_codeatlas_greet.py::test_default",
+              "status": "passed",
+              "reason": null,
+              "exit_code": 0,
+              "truncated": false,
+              "total_events": 1107,
+              "events_truncated": true,
+              "events": {
+                "A#1": "call S3:L5 test_default frame=1 parent=None",
+                "A#2": "line S3:L6 test_default frame=1 parent=None",
+                "A#3": "line S3:L8 test_default frame=1 parent=None",
+                "A#13": "line S3:L9 test_default frame=1 parent=None",
+                "A#14": "line S3:L8 test_default frame=1 parent=None",
+                "A#53": "line S3:L9 test_default frame=1 parent=None",
+                "A#54": "line S3:L13 test_default frame=1 parent=None",
+                "A#226": "line S8:L1488 Command.main frame=212 parent=64",
+                "A#227": "line S8:L1489 Command.main frame=212 parent=64",
+                "A#260": "line S2:L448 Context.__init__ frame=231 parent=228",
+                "A#261": "line S2:L449 Context.__init__ frame=231 parent=228",
+                "A#262": "line S2:L452 Context.__init__ frame=231 parent=228",
+                "A#263": "line S2:L455 Context.__init__ frame=231 parent=228",
+                "A#320": "line S6:L1159 Command.get_help_option frame=319 parent=316",
+                "A#326": "line S6:L1161 Command.get_help_option frame=319 parent=316",
+                "A#331": "line S1:L560 help_option frame=330 parent=319",
+                "A#332": "line S1:L566 help_option frame=330 parent=319",
+                "A#336": "line S9:L572 help_option frame=330 parent=319",
+                "A#337": "line S9:L573 help_option frame=330 parent=319",
+                "A#589": "line S6:L1159 Command.get_help_option frame=588 parent=585",
+                "A#595": "line S6:L1161 Command.get_help_option frame=588 parent=585",
+                "A#773": "call S1:L560 help_option.<locals>.show_help frame=773 parent=740",
+                "A#774": "line S1:L562 help_option.<locals>.show_help frame=773 parent=740",
+                "A#775": "return S1:L562 help_option.<locals>.show_help frame=773 parent=740",
+                "A#826": "line S8:L1490 Command.main frame=212 parent=64",
+                "A#849": "call S3:L8 test_default.<locals>.greet frame=849 parent=831",
+                "A#850": "line S3:L10 test_default.<locals>.greet frame=849 parent=831",
+                "A#851": "line S3:L11 test_default.<locals>.greet frame=849 parent=831",
+                "A#967": "return S3:L11 test_default.<locals>.greet frame=849 parent=831",
+                "A#1004": "line S8:L1489 Command.main frame=212 parent=64",
+                "A#1099": "line S3:L14 test_default frame=1 parent=None",
+                "A#1100": "line S3:L15 test_default frame=1 parent=None",
+                "A#1101": "line S3:L16 test_default frame=1 parent=None",
+                "A#1107": "return S3:L16 test_default frame=1 parent=None"
+              }
+            },
+            "B": {
+              "label": "greet --help",
+              "test": "test_codeatlas_greet.py::test_help",
+              "status": "passed",
+              "reason": null,
+              "exit_code": 0,
+              "truncated": false,
+              "total_events": 1640,
+              "events_truncated": true,
+              "events": {
+                "B#1": "call S4:L19 test_help frame=1 parent=None",
+                "B#2": "line S4:L20 test_help frame=1 parent=None",
+                "B#3": "line S4:L22 test_help frame=1 parent=None",
+                "B#13": "line S4:L23 test_help frame=1 parent=None",
+                "B#14": "line S4:L22 test_help frame=1 parent=None",
+                "B#53": "line S4:L23 test_help frame=1 parent=None",
+                "B#54": "line S4:L27 test_help frame=1 parent=None",
+                "B#226": "line S8:L1488 Command.main frame=212 parent=64",
+                "B#227": "line S8:L1489 Command.main frame=212 parent=64",
+                "B#260": "line S2:L448 Context.__init__ frame=231 parent=228",
+                "B#261": "line S2:L449 Context.__init__ frame=231 parent=228",
+                "B#262": "line S2:L452 Context.__init__ frame=231 parent=228",
+                "B#263": "line S2:L455 Context.__init__ frame=231 parent=228",
+                "B#320": "line S6:L1159 Command.get_help_option frame=319 parent=316",
+                "B#326": "line S6:L1161 Command.get_help_option frame=319 parent=316",
+                "B#331": "line S1:L560 help_option frame=330 parent=319",
+                "B#332": "line S1:L566 help_option frame=330 parent=319",
+                "B#336": "line S9:L572 help_option frame=330 parent=319",
+                "B#337": "line S9:L573 help_option frame=330 parent=319",
+                "B#579": "line S7:L366 _OptionParser._match_long_opt frame=578 parent=567",
+                "B#580": "line S7:L369 _OptionParser._match_long_opt frame=578 parent=567",
+                "B#624": "line S6:L1159 Command.get_help_option frame=623 parent=620",
+                "B#630": "line S6:L1161 Command.get_help_option frame=623 parent=620",
+                "B#733": "call S1:L560 help_option.<locals>.show_help frame=733 parent=700",
+                "B#734": "line S1:L562 help_option.<locals>.show_help frame=733 parent=700",
+                "B#735": "line S1:L563 help_option.<locals>.show_help frame=733 parent=700",
+                "B#769": "line S6:L1159 Command.get_help_option frame=768 parent=765",
+                "B#775": "line S6:L1161 Command.get_help_option frame=768 parent=765",
+                "B#940": "line S6:L1159 Command.get_help_option frame=939 parent=936",
+                "B#946": "line S6:L1161 Command.get_help_option frame=939 parent=936",
+                "B#1485": "line S1:L564 help_option.<locals>.show_help frame=733 parent=700",
+                "B#1502": "raise S1:L564 help_option.<locals>.show_help frame=733 parent=700",
+                "B#1503": "unwind S1:L564 help_option.<locals>.show_help frame=733 parent=700",
+                "B#1554": "raise S8:L1489 Command.main frame=212 parent=64",
+                "B#1555": "handled S8:L1489 Command.main frame=212 parent=64",
+                "B#1632": "line S4:L28 test_help frame=1 parent=None",
+                "B#1633": "line S4:L29 test_help frame=1 parent=None",
+                "B#1634": "line S4:L30 test_help frame=1 parent=None",
+                "B#1640": "return S4:L30 test_help frame=1 parent=None"
+              }
+            },
+            "C": {
+              "label": "关闭自动帮助 · greet --help",
+              "test": "test_codeatlas_greet.py::test_disabled",
+              "status": "passed",
+              "reason": null,
+              "exit_code": 0,
+              "truncated": false,
+              "total_events": 907,
+              "events_truncated": true,
+              "events": {
+                "C#1": "call S5:L33 test_disabled frame=1 parent=None",
+                "C#2": "line S5:L34 test_disabled frame=1 parent=None",
+                "C#3": "line S5:L36 test_disabled frame=1 parent=None",
+                "C#13": "line S5:L37 test_disabled frame=1 parent=None",
+                "C#14": "line S5:L36 test_disabled frame=1 parent=None",
+                "C#53": "line S5:L37 test_disabled frame=1 parent=None",
+                "C#54": "line S5:L41 test_disabled frame=1 parent=None",
+                "C#226": "line S8:L1488 Command.main frame=212 parent=64",
+                "C#227": "line S8:L1489 Command.main frame=212 parent=64",
+                "C#260": "line S2:L448 Context.__init__ frame=231 parent=228",
+                "C#261": "line S2:L449 Context.__init__ frame=231 parent=228",
+                "C#262": "line S2:L452 Context.__init__ frame=231 parent=228",
+                "C#263": "line S2:L455 Context.__init__ frame=231 parent=228",
+                "C#320": "line S6:L1159 Command.get_help_option frame=319 parent=316",
+                "C#326": "line S6:L1161 Command.get_help_option frame=319 parent=316",
+                "C#327": "line S6:L1162 Command.get_help_option frame=319 parent=316",
+                "C#328": "return S6:L1162 Command.get_help_option frame=319 parent=316",
+                "C#373": "line S7:L366 _OptionParser._match_long_opt frame=372 parent=361",
+                "C#374": "line S7:L367 _OptionParser._match_long_opt frame=372 parent=361",
+                "C#404": "raise S7:L367 _OptionParser._match_long_opt frame=372 parent=361",
+                "C#405": "unwind S7:L367 _OptionParser._match_long_opt frame=372 parent=361",
+                "C#451": "raise S8:L1489 Command.main frame=212 parent=64",
+                "C#452": "handled S8:L1489 Command.main frame=212 parent=64",
+                "C#522": "line S6:L1159 Command.get_help_option frame=521 parent=457",
+                "C#528": "line S6:L1161 Command.get_help_option frame=521 parent=457",
+                "C#529": "line S6:L1162 Command.get_help_option frame=521 parent=457",
+                "C#530": "return S6:L1162 Command.get_help_option frame=521 parent=457",
+                "C#565": "line S6:L1159 Command.get_help_option frame=564 parent=561",
+                "C#571": "line S6:L1161 Command.get_help_option frame=564 parent=561",
+                "C#572": "line S6:L1162 Command.get_help_option frame=564 parent=561",
+                "C#573": "return S6:L1162 Command.get_help_option frame=564 parent=561",
+                "C#899": "line S5:L42 test_disabled frame=1 parent=None",
+                "C#900": "line S5:L43 test_disabled frame=1 parent=None",
+                "C#901": "line S5:L44 test_disabled frame=1 parent=None",
+                "C#907": "return S5:L44 test_disabled frame=1 parent=None"
+              }
+            }
+          }
+        },
+        "input_sha256": "b82fa35b8acba496c0f3da0249386bc78eb900fbb42c2a97f1e813090e736e77",
+        "runs": [
+          {
+            "run_id": "dfb7234600804e5aa4ca3981badcc355",
+            "scenario_id": "dfb7234600804e5aa4ca3981badcc355/1"
+          },
+          {
+            "run_id": "bc4c2eed87e1497380236fed3c7b04c8",
+            "scenario_id": "bc4c2eed87e1497380236fed3c7b04c8/1"
+          },
+          {
+            "run_id": "08f86276dc35432bbe443d05018c1e06",
+            "scenario_id": "08f86276dc35432bbe443d05018c1e06/1"
+          }
+        ],
+        "models": {
+          "deepseek-v4-flash": {
+            "status": "complete",
+            "calls": [
+              {
+                "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
+                "output": {
+                  "steps": [
+                    {
+                      "kind": "fact",
+                      "text": "默认运行未传参数：Command.main 在 S8:L1489 调用 make_context，并最终在 S8:L1490 进入命令调用路径；测试断言退出码为 0、业务函数被调用 1 次、输出为 OK。",
+                      "refs": [
+                        "A#226",
+                        "A#227",
+                        "A#826",
+                        "A#1099",
+                        "A#1100",
+                        "A#1101",
+                        "S3:L13",
+                        "S3:L14",
+                        "S3:L15",
+                        "S3:L16"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "默认运行中 show_help 回调只执行到 L562 的条件判断，随后返回，因此没有打印帮助或退出；之后业务函数 greet 被调用，执行 calls.append(1) 和 click.echo(\"OK\")。",
+                      "refs": [
+                        "A#773",
+                        "A#774",
+                        "A#775",
+                        "A#849",
+                        "A#850",
+                        "A#851",
+                        "A#967",
+                        "S1:L562",
+                        "A#850",
+                        "S3:L10",
+                        "S3:L11"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "传入 --help 时，帮助选项被匹配并由默认帮助回调处理：show_help 进入后执行 echo 和 ctx.exit，ctx.exit 触发退出并中断后续执行；测试断言退出码为 0、业务函数未被调用、输出包含完整的 help 页面。",
+                      "refs": [
+                        "B#579",
+                        "B#580",
+                        "B#733",
+                        "B#734",
+                        "B#735",
+                        "B#1485",
+                        "B#1502",
+                        "S4:L27",
+                        "S4:L28",
+                        "S4:L29",
+                        "S4:L30",
+                        "S1:L562",
+                        "S1:L563",
+                        "S1:L564"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "默认情况下 help_option_names 被设为 [\"--help\"]，帮助选项回调由 help_option 的 setdefault 绑定到 show_help；因此 --help 能匹配到已注册的选项并走帮助路径。",
+                      "refs": [
+                        "B#260",
+                        "B#261",
+                        "B#262",
+                        "B#263",
+                        "B#336",
+                        "B#337",
+                        "S2:L448",
+                        "S2:L452",
+                        "S2:L455",
+                        "S9:L572",
+                        "S9:L573",
+                        "S1:L560"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "关闭自动帮助后，get_help_option 因 not self.add_help_option 直接返回 None，未注册默认帮助选项；因此 --help 在长选项匹配时找不到，抛出 NoSuchOption，测试断言退出码为 2、业务函数未被调用、输出包含 No such option '--help' 的错误。",
+                      "refs": [
+                        "C#320",
+                        "C#326",
+                        "C#327",
+                        "C#328",
+                        "C#373",
+                        "C#374",
+                        "C#404",
+                        "S6:L1161",
+                        "S6:L1162",
+                        "S7:L366",
+                        "S7:L367",
+                        "S5:L36",
+                        "S5:L41",
+                        "S5:L42",
+                        "S5:L43",
+                        "S5:L44"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "三次运行的测试结果均通过；默认运行的 exit_code 为服务 0，帮助运行的 exit_code 也为 0，关闭自动帮助运行的 exit_code 为 2，与各测试断言相符。",
+                      "refs": [
+                        "A#1099",
+                        "A#1100",
+                        "A#1101",
+                        "B#1632",
+                        "B#1633",
+                        "B#1634",
+                        "C#899",
+                        "C#900",
+                        "C#901",
+                        "S3:L14",
+                        "S4:L28",
+                        "S5:L42"
+                      ]
+                    }
+                  ],
+                  "unknowns": []
+                },
+                "seconds": 5.61,
+                "valid_refs": 74,
+                "invalid_refs": 0
+              }
+            ]
+          },
+          "glm-5.3": {
+            "status": "failed",
+            "calls": [
+              {
+                "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
+                "error": "模型服务返回 HTTP 503 · model_unavailable，服务暂时不可用",
+                "seconds": 97.44
+              },
+              {
+                "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
+                "error": "模型服务返回 HTTP 503 · model_unavailable，服务暂时不可用",
+                "seconds": 97.78
+              }
+            ]
+          }
+        }
+      },
+      "compare": {
+        "input": {
+          "mode": "compare",
+          "question": "为什么输入帮助参数时打印说明就退出？请比较各候选入口，推荐先读哪处，指出关键判断和依据。",
+          "candidates": {
+            "F1": {
+              "trigger": "--help",
+              "basis": "触发词匹配",
+              "refs": [
+                "S1:L564",
+                "S1:L560",
+                "S1:L562",
+                "S3:L1489",
+                "S4:L573",
+                "S5:L579"
+              ]
+            },
+            "F2": {
+              "trigger": "--help",
+              "basis": "触发词匹配",
+              "refs": [
+                "S2:L452",
+                "S6:L336",
+                "S5:L579"
+              ]
+            }
+          },
+          "sources": {
+            "S1": {
+              "file": "src/click/decorators.py",
+              "lines": {
+                "S1:L560": "    def show_help(ctx: Context, param: Parameter, value: bool) -> None:",
+                "S1:L561": "        \"\"\"Callback that print the help page on ``<stdout>`` and exits.\"\"\"",
+                "S1:L562": "        if value and not ctx.resilient_parsing:",
+                "S1:L563": "            echo(ctx.get_help(), color=ctx.color)",
+                "S1:L564": "            ctx.exit()",
+                "S1:L565": "",
+                "S1:L566": "    if not param_decls:",
+                "S1:L567": "        param_decls = (\"--help\",)",
+                "S1:L568": ""
+              }
+            },
+            "S2": {
+              "file": "src/click/core.py",
+              "lines": {
+                "S2:L448": "        if help_option_names is None:",
+                "S2:L449": "            if parent is not None:",
+                "S2:L450": "                help_option_names = parent.help_option_names",
+                "S2:L451": "            else:",
+                "S2:L452": "                help_option_names = [\"--help\"]",
+                "S2:L453": "",
+                "S2:L454": "        #: The names for the help options.",
+                "S2:L455": "        self.help_option_names = help_option_names",
+                "S2:L456": ""
+              }
+            },
+            "S3": {
+              "file": "src/click/core.py",
+              "lines": {
+                "S3:L1488": "            try:",
+                "S3:L1489": "                with self.make_context(prog_name, args, **extra) as ctx:",
+                "S3:L1490": "                    rv = self.invoke(ctx)"
+              }
+            },
+            "S4": {
+              "file": "src/click/decorators.py",
+              "lines": {
+                "S4:L572": "    kwargs.setdefault(\"help\", _(\"Show this message and exit.\"))",
+                "S4:L573": "    kwargs.setdefault(\"callback\", show_help)",
+                "S4:L574": ""
+              }
+            },
+            "S5": {
+              "file": "tests/test_options.py",
+              "lines": {
+                "S5:L578": "",
+                "S5:L579": "    result = runner.invoke(cmd, [\"--help\"])",
+                "S5:L580": "    assert not result.exception"
+              }
+            },
+            "S6": {
+              "file": "src/click/core.py",
+              "lines": {
+                "S6:L335": "",
+                "S6:L336": "    def __init__(",
+                "S6:L337": "        self,"
+              }
+            }
+          },
+          "sites": {
+            "C1": {
+              "source": "S1:L563",
+              "caller": "src/click/decorators.py:560:5",
+              "callee": "echo",
+              "status": "resolved",
+              "targets": [
+                "src/click/utils.py:246:1"
+              ],
+              "basis": "显式导入 .utils (L15)"
+            },
+            "C2": {
+              "source": "S3:L1489",
+              "caller": "src/click/core.py:1422:5",
+              "callee": "self.make_context",
+              "status": "resolved",
+              "targets": [
+                "src/click/core.py:1266:5"
+              ],
+              "basis": "同类方法静态引用，运行时可能重写"
+            },
+            "C3": {
+              "source": "S3:L1490",
+              "caller": "src/click/core.py:1422:5",
+              "callee": "self.invoke",
+              "status": "resolved",
+              "targets": [
+                "src/click/core.py:1339:5"
+              ],
+              "basis": "同类方法静态引用，运行时可能重写"
+            },
+            "C4": {
+              "source": "S1:L563",
+              "caller": "src/click/decorators.py:560:5",
+              "callee": "ctx.get_help",
+              "status": "unknown",
+              "targets": [],
+              "basis": "形参或局部赋值，运行时目标未知"
+            },
+            "C5": {
+              "source": "S1:L564",
+              "caller": "src/click/decorators.py:560:5",
+              "callee": "ctx.exit",
+              "status": "unknown",
+              "targets": [],
+              "basis": "形参或局部赋值，运行时目标未知"
+            },
+            "C6": {
+              "source": "S4:L572",
+              "caller": "src/click/decorators.py:551:1",
+              "callee": "kwargs.setdefault",
+              "status": "unknown",
+              "targets": [],
+              "basis": "形参或局部赋值，运行时目标未知"
+            }
+          },
+          "runs": {}
+        },
+        "input_sha256": "8db37c78bd3faba0d4d1c6eea99660cf39f1f954ebaf99a551970fbb31a28b23",
+        "runs": [],
+        "models": {
+          "deepseek-v4-flash": {
+            "status": "complete",
+            "calls": [
+              {
+                "instruction_sha256": "4174d8ae90d8e7d951bb6b9de05cd09737bd6e2979e8dbdc7095cfd4b399e98f",
+                "output": {
+                  "candidates": [
+                    {
+                      "id": "F1",
+                      "kind": "hypothesis",
+                      "recommended": true,
+                      "text": "更符合现象。click 的 help_option 定义 show_help 回调，参数值为真且不处于 resilient_parsing 时先 echo(ctx.get_help()) 打印说明，再调用 ctx.exit() 退出；该回调通过 kwargs.setdefault(\"callback\", show_help) 绑定为 help 参数的回调，调用入口经 make_context 处理参数。静态调用点 C1/C4/C5 说明 echo、get_help、exit 的引用位置，但运行目标未知。",
+                      "refs": [
+                        "S1:L560",
+                        "S1:L561",
+                        "S1:L562",
+                        "S1:L563",
+                        "S1:L564",
+                        "S4:L572",
+                        "S4:L573",
+                        "S3:L1489",
+                        "S3:L1490",
+                        "S5:L579"
+                      ]
+                    },
+                    {
+                      "id": "F2",
+                      "kind": "fact",
+                      "text": "仅说明默认帮助选项名：help_option_names 未指定且无 parent 时默认为 [\"--help\"]；它解释了 --help 的匹配名称，但本身不包含打印说明或退出的行为，因此证据不足以支撑现象。",
+                      "refs": [
+                        "S2:L448",
+                        "S2:L449",
+                        "S2:L450",
+                        "S2:L451",
+                        "S2:L452",
+                        "S2:L455",
+                        "S5:L579"
+                      ]
+                    }
+                  ],
+                  "unknowns": [
+                    "资料中没有运行事件，无法确认 F1 中 ctx.get_help 与 ctx.exit 的实际执行目标及退出码；S5:L580 仅断言无异常。",
+                    "未提供 resilient_parsing 的实际取值，无法判断该条件在具体运行中是否满足。"
+                  ]
+                },
+                "seconds": 3.48,
+                "valid_refs": 17,
+                "invalid_refs": 0
+              }
+            ]
+          },
+          "glm-5.3": {
+            "status": "needs_confirmation",
+            "calls": [
+              {
+                "instruction_sha256": "4174d8ae90d8e7d951bb6b9de05cd09737bd6e2979e8dbdc7095cfd4b399e98f",
+                "output": {
+                  "candidates": [
+                    {
+                      "id": "F1",
+                      "kind": "hypothesis",
+                      "recommended": true,
+                      "text": "show_help 回调直接包含'打印并退出'的行为：help_option 装饰器将其绑定为 callback（S4:L573），且默认参数名为 --help（S1:L566-567）；解析到 --help 时关键判断为 value 为真且非 resilient_parsing（S1:L562），随即 echo 打印帮助（S1:L563）并 ctx.exit() 退出（S1:L564）。测试 --help 调用后断言无异常（S5:L580）与现象一致。建议先读此入口。",
+                      "refs": [
+                        "S1:L560",
+                        "S1:L562",
+                        "S1:L563",
+                        "S1:L564",
+                        "S1:L567",
+                        "S4:L573",
+                        "S5:L580"
+                      ]
+                    },
+                    {
+                      "id": "F2",
+                      "kind": "hypothesis",
+                      "recommended": false,
+                      "text": "仅为 Context 构造时 help_option_names 的默认值 [\"--help\"]（S2:L452），解释 --help 名称从何而来，但该处不含打印或退出逻辑；S6:L336 只是 __init__ 签名，不构成行为证据。可作为 F1 的前置上下文，无法单独解释'打印说明就退出'。",
+                      "refs": [
+                        "S2:L452",
+                        "S6:L336",
+                        "S5:L579"
+                      ]
+                    }
+                  ],
+                  "unknowns": [
+                    "ctx.get_help 与 ctx.exit 的运行时目标未解析（C4、C5 unknown），且 runs 为空，实际退出路径缺事件证据",
+                    "show_help 回调在参数解析过程中被谁调用的具体源码未在资料中给出（S3:L1489 仅见 make_context 入口）"
+                  ],
+                  "requests": [
+                    {
+                      "kind": "definition",
+                      "symbol": "click.core.Command.make_context"
+                    },
+                    {
+                      "kind": "source",
+                      "file": "src/click/decorators.py",
+                      "start": 551,
+                      "end": 575
+                    }
+                  ]
+                },
+                "seconds": 55.2,
+                "valid_refs": 10,
+                "invalid_refs": 0
+              }
+            ],
+            "supplement": {
+              "input_sha256": "d82b7333002b781c16be3498e9190a0e636f62ea97d3f784ceedb28f7e13868b",
+              "input": {
+                "mode": "compare",
+                "question": "为什么输入帮助参数时打印说明就退出？请比较各候选入口，推荐先读哪处，指出关键判断和依据。",
+                "candidates": {
+                  "F1": {
+                    "trigger": "--help",
+                    "basis": "触发词匹配",
+                    "refs": [
+                      "S1:L564",
+                      "S1:L560",
+                      "S1:L562",
+                      "S3:L1489",
+                      "S4:L573",
+                      "S5:L579"
+                    ]
+                  },
+                  "F2": {
+                    "trigger": "--help",
+                    "basis": "触发词匹配",
+                    "refs": [
+                      "S2:L452",
+                      "S6:L336",
+                      "S5:L579"
+                    ]
+                  }
+                },
+                "sources": {
+                  "S1": {
+                    "file": "src/click/decorators.py",
+                    "lines": {
+                      "S1:L560": "    def show_help(ctx: Context, param: Parameter, value: bool) -> None:",
+                      "S1:L561": "        \"\"\"Callback that print the help page on ``<stdout>`` and exits.\"\"\"",
+                      "S1:L562": "        if value and not ctx.resilient_parsing:",
+                      "S1:L563": "            echo(ctx.get_help(), color=ctx.color)",
+                      "S1:L564": "            ctx.exit()",
+                      "S1:L565": "",
+                      "S1:L566": "    if not param_decls:",
+                      "S1:L567": "        param_decls = (\"--help\",)",
+                      "S1:L568": ""
+                    }
+                  },
+                  "S2": {
+                    "file": "src/click/core.py",
+                    "lines": {
+                      "S2:L448": "        if help_option_names is None:",
+                      "S2:L449": "            if parent is not None:",
+                      "S2:L450": "                help_option_names = parent.help_option_names",
+                      "S2:L451": "            else:",
+                      "S2:L452": "                help_option_names = [\"--help\"]",
+                      "S2:L453": "",
+                      "S2:L454": "        #: The names for the help options.",
+                      "S2:L455": "        self.help_option_names = help_option_names",
+                      "S2:L456": ""
+                    }
+                  },
+                  "S3": {
+                    "file": "src/click/core.py",
+                    "lines": {
+                      "S3:L1488": "            try:",
+                      "S3:L1489": "                with self.make_context(prog_name, args, **extra) as ctx:",
+                      "S3:L1490": "                    rv = self.invoke(ctx)"
+                    }
+                  },
+                  "S4": {
+                    "file": "src/click/decorators.py",
+                    "lines": {
+                      "S4:L572": "    kwargs.setdefault(\"help\", _(\"Show this message and exit.\"))",
+                      "S4:L573": "    kwargs.setdefault(\"callback\", show_help)",
+                      "S4:L574": ""
+                    }
+                  },
+                  "S5": {
+                    "file": "tests/test_options.py",
+                    "lines": {
+                      "S5:L578": "",
+                      "S5:L579": "    result = runner.invoke(cmd, [\"--help\"])",
+                      "S5:L580": "    assert not result.exception"
+                    }
+                  },
+                  "S6": {
+                    "file": "src/click/core.py",
+                    "lines": {
+                      "S6:L335": "",
+                      "S6:L336": "    def __init__(",
+                      "S6:L337": "        self,"
+                    }
+                  },
+                  "S7": {
+                    "file": "src/click/decorators.py",
+                    "lines": {
+                      "S7:L551": "def help_option(*param_decls: str, **kwargs: t.Any) -> t.Callable[[FC], FC]:",
+                      "S7:L552": "    \"\"\"Pre-configured ``--help`` option which immediately prints the help page",
+                      "S7:L553": "    and exits the program.",
+                      "S7:L554": "",
+                      "S7:L555": "    :param param_decls: One or more option names. Defaults to the single",
+                      "S7:L556": "        value ``\"--help\"``.",
+                      "S7:L557": "    :param kwargs: Extra arguments are passed to :func:`option`.",
+                      "S7:L558": "    \"\"\"",
+                      "S7:L559": "",
+                      "S7:L560": "    def show_help(ctx: Context, param: Parameter, value: bool) -> None:",
+                      "S7:L561": "        \"\"\"Callback that print the help page on ``<stdout>`` and exits.\"\"\"",
+                      "S7:L562": "        if value and not ctx.resilient_parsing:",
+                      "S7:L563": "            echo(ctx.get_help(), color=ctx.color)",
+                      "S7:L564": "            ctx.exit()",
+                      "S7:L565": "",
+                      "S7:L566": "    if not param_decls:",
+                      "S7:L567": "        param_decls = (\"--help\",)",
+                      "S7:L568": "",
+                      "S7:L569": "    kwargs.setdefault(\"is_flag\", True)",
+                      "S7:L570": "    kwargs.setdefault(\"expose_value\", False)",
+                      "S7:L571": "    kwargs.setdefault(\"is_eager\", True)",
+                      "S7:L572": "    kwargs.setdefault(\"help\", _(\"Show this message and exit.\"))",
+                      "S7:L573": "    kwargs.setdefault(\"callback\", show_help)",
+                      "S7:L574": "",
+                      "S7:L575": "    return option(*param_decls, **kwargs)"
+                    }
+                  }
+                },
+                "sites": {
+                  "C1": {
+                    "source": "S1:L563",
+                    "caller": "src/click/decorators.py:560:5",
+                    "callee": "echo",
+                    "status": "resolved",
+                    "targets": [
+                      "src/click/utils.py:246:1"
+                    ],
+                    "basis": "显式导入 .utils (L15)"
+                  },
+                  "C2": {
+                    "source": "S3:L1489",
+                    "caller": "src/click/core.py:1422:5",
+                    "callee": "self.make_context",
+                    "status": "resolved",
+                    "targets": [
+                      "src/click/core.py:1266:5"
+                    ],
+                    "basis": "同类方法静态引用，运行时可能重写"
+                  },
+                  "C3": {
+                    "source": "S3:L1490",
+                    "caller": "src/click/core.py:1422:5",
+                    "callee": "self.invoke",
+                    "status": "resolved",
+                    "targets": [
+                      "src/click/core.py:1339:5"
+                    ],
+                    "basis": "同类方法静态引用，运行时可能重写"
+                  },
+                  "C4": {
+                    "source": "S1:L563",
+                    "caller": "src/click/decorators.py:560:5",
+                    "callee": "ctx.get_help",
+                    "status": "unknown",
+                    "targets": [],
+                    "basis": "形参或局部赋值，运行时目标未知"
+                  },
+                  "C5": {
+                    "source": "S1:L564",
+                    "caller": "src/click/decorators.py:560:5",
+                    "callee": "ctx.exit",
+                    "status": "unknown",
+                    "targets": [],
+                    "basis": "形参或局部赋值，运行时目标未知"
+                  },
+                  "C6": {
+                    "source": "S4:L572",
+                    "caller": "src/click/decorators.py:551:1",
+                    "callee": "kwargs.setdefault",
+                    "status": "unknown",
+                    "targets": [],
+                    "basis": "形参或局部赋值，运行时目标未知"
+                  }
+                },
+                "runs": {}
+              },
+              "calls": [
+                {
+                  "instruction_sha256": "e2feb5780eb551fd5d2cd8eebee1523e0e4a2e179a0e0713e85dd84c189d51af",
+                  "output": {
+                    "candidates": [
+                      {
+                        "id": "F1",
+                        "kind": "hypothesis",
+                        "recommended": true,
+                        "text": "推荐先读 F1：src/click/decorators.py 的 help_option/show_help 是\"打印并退出\"的直接机制。S1:L560 定义 show_help 回调；关键判断 S1:L562 `if value and not ctx.resilient_parsing`，仅当传入 --help 且非容错解析时触发；随后 S1:L563 echo(ctx.get_help()) 打印帮助，S1:L564 ctx.exit() 结束程序。该回调经 S4:L573 kwargs.setdefault(\"callback\", show_help) 挂接，选项名默认 \"--help\"（S1:L567），且 is_flag/is_eager=True（S7:L569、S7:L571）使其在解析早期生效；入口链经 S3:L1489 make_context 解析参数，S5:L579 测试以 [\"--help\"] 调用验证。因无运行事件，行为推断列为假设。",
+                        "refs": [
+                          "S1:L560",
+                          "S1:L562",
+                          "S1:L563",
+                          "S1:L564",
+                          "S1:L567",
+                          "S4:L573",
+                          "S7:L569",
+                          "S7:L571",
+                          "S3:L1489",
+                          "S5:L579"
+                        ]
+                      },
+                      {
+                        "id": "F2",
+                        "kind": "hypothesis",
+                        "recommended": false,
+                        "text": "F2 指向 src/click/core.py 的 Context.__init__（S6:L336）：S2:L452 仅把默认 help_option_names 设为 [\"--help\"]，并从 parent 继承（S2:L450），解释 --help 名称的来源，但不含任何打印或退出逻辑，只能作为背景，非首选阅读处。",
+                        "refs": [
+                          "S2:L448",
+                          "S2:L450",
+                          "S2:L452",
+                          "S6:L336",
+                          "S5:L579"
+                        ]
+                      }
+                    ],
+                    "unknowns": [
+                      "runs 为空，无运行事件证实 show_help 实际执行及\"先打印后退出\"的时序",
+                      "ctx.get_help 与 ctx.exit 的运行时目标未解析（C4、C5 状态 unknown），exit 的具体效果无资料",
+                      "从 S3:L1489 make_context 到回调 S1:L563 被调用的解析细节未在资料中，该链路仅静态推断"
+                    ]
+                  },
+                  "seconds": 44.5,
+                  "valid_refs": 15,
+                  "invalid_refs": 0
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
   }
 }

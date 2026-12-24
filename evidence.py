@@ -79,10 +79,18 @@ def candidates(graph, question, ids):
         return max((len(t) for t in [f['trigger'], *f.get('aliases', [])]
                     if len(t) > 1 and matches(t.casefold())), default=0)
 
-    ranked = sorted(features, key=score, reverse=True)
+    ranked = sorted(((score(f), f) for f in features), key=lambda item: item[0], reverse=True)
     pool = [(by_id[k], '用户选择') for k in ids]
     if len(ids) < 2:
-        pool += [(f, '触发词匹配') for f in ranked if score(f) and f['feature_id'] not in ids]
+        pool += [(f, '触发词匹配') for weight, f in ranked if weight and f['feature_id'] not in ids]
+    if len(pool) < 2:
+        symbols = set(re.findall(r'(?<![\w-])[A-Za-z_]\w*(?:\.\w+)*', question, re.ASCII))
+        targets = {(f.get('target') or {}).get('node') for f, _ in pool}
+        for node in graph.get('nodes', []):
+            if node['id'] not in targets and symbols.intersection((node['name'], node['qualname'])):
+                pool.append((dict(trigger=node['qualname'], target=dict(node, node=node['id'])), '定义匹配'))
+            if len(pool) >= 5:
+                break
     if len(pool) < 2:
         # 先保留有多处用法的触发词，再补不同项目入口。没有索引时仍可读定义。
         common = sorted(features, key=lambda f: len(f.get('source_refs', [])), reverse=True)
@@ -245,6 +253,9 @@ class ReadingPlan:
         self.lookup('定义与关键判断')
         anchors = []
         nodes = set()
+        if data.get('selection'):
+            nodes.update(n['id'] for n in self.nodes.values() if n['file'] == sel['file']
+                         and n['line'] <= sel['start'] <= n['end'])
         if data['mode'] == 'explain' and not data.get('feature_ids'):
             pool = pool[:2]
         for i, (feature, reason) in enumerate(pool, 1):
@@ -278,6 +289,8 @@ class ReadingPlan:
             nodes = {e['target'] for e in edges if e['source'] in nodes}
             incoming = {e['source'] for e in edges if e['target'] in incoming}
         self.lookup('源码片段与用法')
+        if any('备选' in item['basis'] for item in self.payload['candidates'].values()):
+            self.around(self.g.get('overview', {}).get('purpose'), 1)
         for cid, refs in anchors:
             for ref in refs[1:]:
                 if self.events and ref.get('role') == '测试输入':
@@ -286,9 +299,8 @@ class ReadingPlan:
                     self.around(ref, 1)
             self.payload['candidates'][cid]['refs'] = list(dict.fromkeys(
                 key for ref in refs if (key := self.source_key(ref['file'], ref['line']))))
-        if any('备选' in item['basis'] for item in self.payload['candidates'].values()):
-            self.around(self.g.get('overview', {}).get('purpose'), 1)
         self.lookup('静态调用点')
+        follow_external = data.get('selection') or any(reason == '定义匹配' for _, reason in pool)
         for site in sites.values():
             if self.source_key(site['file'], site['line']) and site['site_id'] not in nearby:
                 nearby.append(site['site_id'])
@@ -296,7 +308,10 @@ class ReadingPlan:
                     break
         for sid in nearby[:10]:
             site = sites[sid]
-            if not self.source_key(site['file'], site['line']) and site['file'] in {f for f, _, _ in self.spans}:
+            # 行为检索已有跨文件路线，不再沿通用工具函数扩散到无关模块。
+            if not follow_external and site['file'] not in {f for f, _, _ in self.spans}:
+                continue
+            if not self.source_key(site['file'], site['line']):
                 self.around(site, 1)
             key = self.source_key(site['file'], site['line'])
             if not key:
@@ -305,6 +320,11 @@ class ReadingPlan:
             self.payload['sites'][code] = dict(source=key, caller=site['caller_id'], callee=site['callee'][:100],
                 status=site['status'], targets=site['candidates'][:3], basis=site['evidence'][:160])
             self.refs[code] = dict(self.refs[key], site_id=sid)
+            if follow_external:
+                for target in site['candidates'][:3]:
+                    definition = self.nodes.get(target)
+                    if definition and not self.source_key(definition['file'], definition['line']):
+                        self.around(definition, 1)
         self.lookup('事件映射')
         # 各场景轮流分配剩余空间，避免第一条长轨迹耗光预算。
         groups = {p: [e for e in rows if self.source_key(e['file'], e['line'])]
