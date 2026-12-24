@@ -1,6 +1,6 @@
 # CodeAtlas V0.5 · B 阶段验收单
 
-**2026-12-24 七项修复已自测，待用户复验。** [修复提交 e642f6d](https://github.com/1537180297-crypto/codeatlas/commit/e642f6d8bb7b59cba554b1500b3c09374012e893) · [实施计划](IMPLEMENTATION_PLAN.md#stage-b) · [运行与调用点摘要](phase-b-evidence.json)
+**2026-12-24 用户复验通过。** [修复提交 e642f6d](https://github.com/1537180297-crypto/codeatlas/commit/e642f6d8bb7b59cba554b1500b3c09374012e893) · [实施计划](IMPLEMENTATION_PLAN.md#stage-b) · [运行与调用点摘要](phase-b-evidence.json)
 
 ## 审查问题复验
 
@@ -78,4 +78,4 @@ $env:CODEATLAS_INTEGRATION='1'
 - 目前依靠关键词、少量同义词、语法树和局部引用。每个触发词最多比较 6 个实现位置，每个位置最多保留 4 个登记候选，原文出处最多列 30 条。多行语句、动态绑定、框架派发、复杂重导出或同名覆盖可能漏查或误判。无法推断的连接保留提示，仍可用全文检索。测试通过不保证全部路径命中。
 - 测试复用限当前报告，按快照、测试信息、镜像、隔离策略和超时核对。每份报告最多实际补选一次，测试执行后即使失败也会消耗预算。标为 `not_run` 时显示原因并保留预算，临时故障排除后可重试。离线报告、停用隔离和本地项目不会自动补选。
 
-**用户结论待确认。** B 阶段尚未合入 main，未开始 C 阶段。
+**用户结论**　2026-12-24 用户确认 B 阶段验收通过，对应交付版本 [176196d](https://github.com/1537180297-crypto/codeatlas/commit/176196da9f9806e76f1d168e1aab898286b62409)。
