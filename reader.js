@@ -67,7 +67,7 @@ function openEvidence(ref){
   }
   if(ref.seq==null){
     const node=enclosingNode(g.nodes,ref);
-    if(node) show(node,ref.line);
+    if(node) show(node,ref.line,ref.site_id?sites.get(ref.site_id):null);
     else showRef(ref);
   }else{
     const i=g.runs.findIndex(r=>r.snapshot_id===g.snapshot_id &&
@@ -96,19 +96,25 @@ function renderAnswer(data,model,answer){
     return el;
   }
   add('strong',data.question);
-  add('small',model+' · '+data.file+' L'+data.start+'–'+data.end+' · '+data.snapshot_id);
+  const origin=data.mode==='compare'?'候选对照':data.mode==='explain'?'跨文件解释':
+    data.file+' L'+data.start+'–'+data.end;
+  add('small',model+' · '+origin+' · '+data.snapshot_id);
+  const d=answer.diagnostics;
+  if(d) add('small',`模型请求 ${d.model_calls} 次 · 补查 ${d.supplement_count} 次 · 格式重试 ${d.format_retry_count} 次`);
   data.runs.forEach((id,i)=>{
     const r=g.runs.find(x=>x.run_id===id);
-    add('small','AB'[i]+' · '+(r?runLabel(r)+' · '+id+' / '+r.scenario_id:id));
+    add('small','ABC'[i]+' · '+(r?runLabel(r)+' · '+id+' / '+r.scenario_id:id));
   });
-  for(const [group,label] of [['facts','事实'],['hypotheses','推测'],['unknowns','未知']]){
-    if(!answer[group].length) continue;
+  for(const [group,label] of [['steps','阅读步骤'],['candidates','入口对照'],['facts','事实'],['hypotheses','推测'],['unknowns','未知']]){
+    if(!answer[group]?.length) continue;
     add('h3',label);
     for(const item of answer[group]){
-      const p=add('p',group==='unknowns'?item:item.text);
+      if(item.id) add('strong',(item.recommended?'建议先看 · ':'')+item.id+' '+item.trigger);
+      const kind=item.kind?(item.kind==='fact'?'事实 · ':'推测 · '):'';
+      const p=add('p',group==='unknowns'?item:kind+item.text);
       for(const ref of item.refs||[]){
         const link=document.createElement('button');
-        link.textContent=ref.key+(ref.seq==null?'':' · L'+ref.line);
+        link.textContent=ref.key+' · '+ref.file.split('/').at(-1)+':'+ref.line;
         link.title=ref.file+' · '+(ref.scenario_id||'源码');
         link.onclick=()=>openEvidence(ref);
         p.append(link);
@@ -116,6 +122,22 @@ function renderAnswer(data,model,answer){
     }
   }
   add('small','已核对引用位置。请点击引用核实结论。');
+}
+
+function addedEvidence(before,after){
+  const added=[];
+  for(const [key,part] of Object.entries(after.sources)){
+    if(!before.sources[key]){
+      const lines=Object.keys(part.lines);
+      added.push(part.file+' '+lines[0]+'–'+lines.at(-1));
+    }
+  }
+  for(const [prefix,run] of Object.entries(after.runs)){
+    for(const key of Object.keys(run.events)){
+      if(!before.runs[prefix].events[key]) added.push(key);
+    }
+  }
+  return added;
 }
 
 async function initReader(){
@@ -132,6 +154,9 @@ async function initReader(){
   function clearPreview(){
     preview=null;
     $('ask').disabled=true;
+    $('ask').textContent='确认发送';
+    $('declineExtra').hidden=true;
+    $('qaBudget').textContent='';
     $('payload').hidden=true;
     state.textContent='';
   }
@@ -152,9 +177,9 @@ async function initReader(){
     selectLines(Math.max(1,position.line-2),Math.min(count,position.line+2));
   }
   function updateRuns(){
-    for(const id of ['runA','runB']){
+    for(const id of ['runA','runB','runC']){
       const el=$(id), prev=el.value;
-      el.replaceChildren(new Option(id==='runA'?'仅源码':'不对照',''));
+      el.replaceChildren(new Option(id==='runA'?'仅源码':id==='runB'?'不对照':'对照 C（可选）',''));
       for(const r of g.runs){
         if(r.snapshot_id===g.snapshot_id && r.scenario_id)
           el.add(new Option(runLabel(r)+' · '+(labels[r.status]||r.status)+
@@ -164,6 +189,40 @@ async function initReader(){
       if(el.selectedIndex<0) el.selectedIndex=0;
     }
   }
+  function modeChanged(){
+    const mode=$('qaMode').value;
+    $('candidateBox').hidden=mode!=='compare';
+    $('pinLabel').hidden=mode==='selection';
+    $('runC').hidden=mode==='selection';
+    if(mode==='compare'){
+      const query=$('askText').value.toLowerCase();
+      const items=(g.features||[]).filter(f=>f.snapshot_id===g.snapshot_id)
+        .sort((a,b)=>score(b,query)-score(a,query)).slice(0,16);
+      $('qaCandidates').replaceChildren();
+      for(const f of items){
+        const ref=f.target||f.source_refs?.[0];
+        $('qaCandidates').add(new Option(f.trigger+(ref?' · '+where(ref):''),f.feature_id));
+      }
+    }
+    clearPreview();
+  }
+  $('qaMode').onchange=modeChanged;
+  $('compareEntrances').hidden=false;
+  $('compareEntrances').onclick=()=>{
+    if(busy) return;
+    openPanel();
+    $('askText').value=$('question').value;
+    $('qaMode').value='compare';
+    $('pinSource').checked=false;
+    for(const id of ['runA','runB','runC']) $(id).value='';
+    modeChanged();
+    $('qa').open=true;
+    $('reader').scrollIntoView();
+  };
+  $('declineExtra').onclick=()=>{
+    clearPreview();
+    state.textContent='未发送补查资料，已保留下方回答。';
+  };
   updateRuns();
   new MutationObserver(updateRuns).observe($('runChoice'),{childList:true});
   let firstOpen=true;
@@ -177,7 +236,7 @@ async function initReader(){
   panel.hidden=false;
   state.textContent='';
   if($('qa').open) openPanel();
-  $('useLine').onclick=useCurrent;
+  $('useLine').onclick=()=>{useCurrent();$('pinSource').checked=true};
   panel.oninput=clearPreview;
   let dragging=false;
   code.addEventListener('mousedown',e=>{
@@ -192,17 +251,23 @@ async function initReader(){
     if(!rows) return;
     openPanel();
     selectLines(...rows);
+    $('pinSource').checked=true;
     $('qa').open=true;
     state.textContent='已选中源码，请核对范围和运行。';
   });
   async function submit(send){
     if(busy) return;
-    const data={snapshot_id:g.snapshot_id,file:$('qaFile').textContent,
-      start:$('fromLine').valueAsNumber,end:$('toLine').valueAsNumber,
-      runs:[$('runA').value,$('runB').value].filter(Boolean),
+    const mode=$('qaMode').value;
+    const source={file:$('qaFile').textContent,start:$('fromLine').valueAsNumber,end:$('toLine').valueAsNumber};
+    const selected=[$('runA').value,$('runB').value];
+    if(mode!=='selection') selected.push($('runC').value);
+    const data={snapshot_id:g.snapshot_id,mode,runs:selected.filter(Boolean),
       profile:$('model').value,question:$('askText').value.trim()};
-    if(!$('runA').value && $('runB').value){
-      state.textContent='请先选择运行 A。';
+    if(mode==='selection') Object.assign(data,source);
+    else if($('pinSource').checked) data.selection=source;
+    if(mode==='compare') data.feature_ids=Array.from($('qaCandidates').selectedOptions,o=>o.value);
+    if(selected.some((id,i)=>id && i && !selected[i-1])){
+      state.textContent='请按 A、B、C 顺序选择运行。';
       return;
     }
     const profile=profiles.find(p=>p.id===data.profile);
@@ -224,18 +289,31 @@ async function initReader(){
         throw Error('无法连接问答服务');
       }
       const result=await readReply(res);
-      if(send){
-        renderAnswer(data,profile.model,result);
-        $('payload').hidden=true;
+      if(send) renderAnswer(data,profile.model,result);
+      if(send && result.status!=='needs_confirmation'){
+        clearPreview();
         state.textContent='回答已生成。切换模型后可重新预览同一问题。';
       }else{
-        $('payload').textContent=result.content;
+        const before=send?JSON.parse($('payload').textContent):null;
+        const after=JSON.parse(result.content);
+        $('payload').textContent=JSON.stringify(after,null,2);
         $('payload').hidden=false;
         preview=result.stamp;
+        const b=result.budget;
+        if(b) $('qaBudget').textContent=`${b.files} 个文件 · ${b.ranges} 段 · ${b.characters} 字符 · ${b.tool_calls}/12 次查询 · `+
+          result.tools.join(' → ')+' '+result.warnings.join('，');
         state.textContent=profile.configured?'请核对下方资料，确认后发送给 '+profile.model:'此模型未配置密钥，可继续查阅预览。';
+        if(before){
+          const delta=addedEvidence(before,after);
+          $('ask').textContent='确认发送补查资料';
+          $('declineExtra').hidden=false;
+          state.textContent='已保留首次回答。请核对新增资料：'+delta.join('、')+'。确认后才会重发完整资料。';
+        }
       }
     }catch(err){
+      const keep=send && !$('payload').hidden;
       clearPreview();
+      if(keep) $('payload').hidden=false;
       state.textContent=(err.message||'问答请求失败')+'。'+(send?'请重新预览后再发送。':'')+'可继续查看源码与回放。';
     }finally{
       busy=false;

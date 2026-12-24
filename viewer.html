@@ -98,6 +98,7 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <form id="find"><input id="question" aria-label="描述想了解的现象" maxlength="300" placeholder="描述现象，例如「为什么加上帮助选项就提前退出」" autocomplete="off">
 <button>查找行为</button></form>
 <small id="hint" role="status"></small><div id="matches"></div>
+<button id="compareEntrances" hidden>AI 对照候选 · 仅查已有记录</button>
 </details>
 <article id="player">
 <div class="row"><strong>源码与回放</strong>
@@ -117,16 +118,24 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <article id="reader"><details id="qa"><summary>AI 问答 · 对照源码与运行</summary>
 <small id="qaState" role="status">离线报告可查源码与回放。请在本机服务中打开报告使用问答。</small>
 <div id="qaControls" hidden>
-<div class="row"><button id="useLine">取当前行及前后两行</button><strong id="qaFile"></strong>
+<div class="row">阅读方式<select id="qaMode" aria-label="阅读方式">
+<option value="explain">跨文件解释</option><option value="compare">对照候选入口</option>
+<option value="selection">仅问源码选区</option></select>
+<label id="pinLabel"><input type="checkbox" id="pinSource" style="width:auto"> 包含当前选区</label></div>
+<div id="candidateBox" hidden><small>可选 1–5 项，留空按问题检索。少于两项时会补充项目入口或高频出处供比较。</small>
+<select multiple size="4" id="qaCandidates" aria-label="指定候选入口"></select></div>
+<div id="sourceBox" class="row"><button id="useLine">取当前行及前后两行</button><strong id="qaFile"></strong>
 <label>从 <input id="fromLine" type="number" min="1"></label>
 <label>到 <input id="toLine" type="number" min="1"> 行</label></div>
 <small>也可以在下方源码中拖选连续行。每次最多 80 行，按整次运行查证，忽略播放器的实例筛选。</small>
 <div class="row">运行 A<select id="runA" aria-label="问答运行 A"></select>
-对照 B<select id="runB" aria-label="问答运行 B"></select></div>
+对照 B<select id="runB" aria-label="问答运行 B"></select>
+<select id="runC" aria-label="问答运行 C"></select></div>
 <textarea id="askText" rows="2" maxlength="800" aria-label="向模型提问" placeholder="例如，为什么两次都进入帮助回调，只有一次提前退出？"></textarea>
 <div class="row"><select id="model" aria-label="模型配置"></select>
 <button id="preview">预览发送内容</button><button id="ask" class="primary" disabled>确认发送</button></div>
-<small>仅向所选模型发送下方预览资料及固定讲解指令。请检查敏感信息，调用可能计费。历史回答仅保留在当前页面。</small>
+<small>仅发送预览资料与固定指令。一次问答最多调用 3 次，可能计费。新增证据需单独确认。历史回答仅在本页保留。</small>
+<small id="qaBudget"></small><button id="declineExtra" hidden>不发送新增资料，保留已有回答</button>
 <pre id="payload" hidden></pre></div>
 <div id="answers"></div></details></article>
 <section>
