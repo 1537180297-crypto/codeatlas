@@ -79,9 +79,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not page.is_file() or not isinstance(source, str):
                     raise ValueError('报告或功能编号无效')
                 graph = json.loads(page.read_bytes())
-                before = len(graph['runs'])
+                before = graph['runs'][-1] if graph['runs'] else None
                 note = check_feature(graph, source)
-                if len(graph['runs']) > before:
+                if graph['runs'] and graph['runs'][-1] is not before:
                     publish(key, graph)
                 return self.send(dict(note=note, runs=graph['runs'], events=graph['events']))
             if not isinstance(source, str):

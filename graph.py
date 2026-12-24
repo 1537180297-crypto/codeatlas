@@ -69,26 +69,45 @@ def export_name(item, label):
         return 'default' if any(c.type == 'default' for c in parent.children) else label
 
 
-def parameters(item):
-    params = field(item, 'parameters')
-    if params:
-        for param in params.named_children:
-            name = field(param, 'name') or field(param, 'pattern') or param
-            if name.type != 'identifier' and name.named_children:
-                name = name.named_children[0]
-            if name.type == 'identifier':
-                yield name.text.decode()
+def bound_names(pattern):
+    """只遍历绑定位置，跳过解构键、属性写入、类型和默认值表达式。"""
+    stack = [pattern]
+    while stack:
+        part = stack.pop()
+        if not part:
+            continue
+        if part.type in ('identifier', 'shorthand_property_identifier_pattern'):
+            yield part.text.decode()
+        elif part.type in ('parameters', 'formal_parameters', 'pattern_list', 'tuple_pattern',
+                           'list_pattern', 'object_pattern', 'array_pattern', 'as_pattern_target',
+                           'list_splat_pattern', 'dictionary_splat_pattern', 'rest_pattern'):
+            stack.extend(part.named_children)
+        elif part.type == 'pair_pattern':
+            stack.append(field(part, 'value'))
+        elif part.type in ('assignment_pattern', 'object_assignment_pattern'):
+            stack.append(field(part, 'left'))
+        elif part.type in ('required_parameter', 'optional_parameter'):
+            stack.append(field(part, 'pattern'))
+        elif part.type in ('default_parameter', 'typed_default_parameter'):
+            stack.append(field(part, 'name'))
+        elif part.type == 'typed_parameter' and part.named_children:
+            stack.append(part.named_children[0])
 
 
 def collect(tree, rel, lang, nodes, sites, refs, shadow, notes):
     # 默认参数在外层作用域求值。独立保存被定义者，避免误画函数体调用边。
-    stack = [(tree.root_node, None, None)]
+    stack = [(tree.root_node, None, None, None, frozenset())]
     while stack:
-        item, owner, defining = stack.pop()
-        if (item.type == 'comment' or
+        item, owner, defining, class_id, block_names = stack.pop()
+        if (item.type in ('comment', 'line_comment', 'block_comment') or
                 (lang == 'python' and item.type == 'string' and item.parent.type == 'expression_statement')):
             for row in range(item.start_point.row, item.end_point.row + 1):
-                notes[row+1] = item.start_point.column if row == item.start_point.row else 0
+                start = item.start_point.column if row == item.start_point.row else 0
+                end = item.end_point.column if row == item.end_point.row else None
+                notes.setdefault(row+1, []).append((start, end))
+        if item.type in ('class_definition', 'class_declaration', 'class', 'class_specifier',
+                         'struct_specifier', 'abstract_class_declaration'):
+            class_id = f'{rel}:class:{item.start_byte}'
         name = definition(item)
         outer = owner
         if name:
@@ -98,19 +117,38 @@ def collect(tree, rel, lang, nodes, sites, refs, shadow, notes):
             node = dict(id=owner, name=label, file=rel, language=lang, parent=outer,
                         qualname=qualified_name(item, label) if lang == 'python' else label,
                         first=start.start_point.row + 1, **position(item))
+            if class_id:
+                node['class_id'] = class_id
             if lang in ('javascript', 'typescript', 'tsx') and (key := export_name(item, label)):
                 node['export'] = key
             nodes.append(node)
             param_owner = field(item, 'value') if item.type == 'variable_declarator' else item
             if lang in ('python', 'javascript', 'typescript', 'tsx'):
-                shadow.update((rel, owner, p) for p in parameters(param_owner))
+                params = field(param_owner, 'parameters') or field(param_owner, 'parameter')
+                shadow.update((rel, owner, p) for p in bound_names(params))
+        # 类体的导入、属性和方法属于类自己的命名空间，不影响所在模块。
+        scope = class_id or owner
         if item.type in ('import_statement', 'import_from_statement'):
             for local, mod, symbol in imports(item, lang):
-                refs[rel, owner, local].append((mod, symbol, item.start_point.row + 1))
-        if item.type in ('assignment', 'assignment_expression', 'variable_declarator') and not name:
-            lhs = field(item, 'left') or field(item, 'name')
-            if lhs and lhs.type == 'identifier':
-                shadow.add((rel, owner, lhs.text.decode()))
+                refs[rel, scope, local].append((mod, symbol, item.start_point.row + 1))
+        # let/const 解构局限于所在块，不能遮住块外使用的同名导入。
+        block_decl = (item.type == 'variable_declarator' and item.parent.type == 'lexical_declaration'
+                      and item.parent.parent.type == 'statement_block')
+        if not block_decl and not name and item.type in (
+                'assignment', 'assignment_expression', 'variable_declarator',
+                'for_statement', 'as_pattern', 'named_expression'):
+            lhs = field(item, 'left') or field(item, 'name') or field(item, 'alias')
+            shadow.update((rel, scope, p) for p in bound_names(lhs))
+        if lang in ('javascript', 'typescript', 'tsx'):
+            if item.type == 'statement_block':
+                block_names = block_names.union(
+                    p for decl in item.named_children if decl.type == 'lexical_declaration'
+                    for var in decl.named_children if var.type == 'variable_declarator' and not definition(var)
+                    for p in bound_names(field(var, 'name')))
+            elif item.type in ('for_in_statement', 'catch_clause'):
+                block_names = block_names.union(bound_names(field(item, 'left') or field(item, 'parameter')))
+            elif item.type == 'arrow_function':
+                block_names = block_names.union(bound_names(field(item, 'parameters') or field(item, 'parameter')))
         if item.type in ('call', 'call_expression', 'method_invocation'):
             target = field(item, 'function') or field(item, 'name')
             if target:
@@ -121,11 +159,15 @@ def collect(tree, rel, lang, nodes, sites, refs, shadow, notes):
                 sites.append(dict(site_id=key, caller_id=owner, file=rel, language=lang,
                                   phase='definition' if defining else 'body' if owner else 'module',
                                   defining=defining, callee=callee, expression=item.text.decode(), **pos))
+                if class_id:
+                    sites[-1]['class_scope'] = class_id
+                if callee.partition('.')[0] in block_names:
+                    sites[-1]['block_shadow'] = True
         for child in reversed(item.named_children):
             if lang == 'python' and name and child != field(item, 'body'):
-                stack.append((child, outer, owner))
+                stack.append((child, outer, owner, class_id, block_names))
             else:
-                stack.append((child, owner, defining))
+                stack.append((child, owner, defining, None if name else class_id, block_names))
 
 
 def scan(root, sources=None, skipped=None, *, notes=None):

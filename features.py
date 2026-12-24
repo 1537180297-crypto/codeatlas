@@ -13,7 +13,7 @@ OUTPUT = re.compile(r'\b(?:print|echo|log|alert|send|display|show|render|setText
 FAIL = re.compile(r'\b(?:raise|throw|error|fail|warn|panic|exception)\b', re.I)
 CALLBACK = re.compile(r"""(?<![\w.])(?:callback|handler|on_click|action|command)["']?\]?\s*[,=:]\s*(\w+)\s*(?=[,)]|$)""")
 CONDITION = re.compile(r'^(?:if|elif|while|case|switch)\b')
-RESULT = re.compile(r'\b(?:exit|quit|abort|throw|raise|return|print|echo|send|write|alert|display|render|log|fail)\b')
+RESULT = re.compile(r'\b(?:throw|raise|return)\b|\b(?:exit|quit|abort|print|echo|send|write|alert|display|render|log|fail)\s*\(')
 ENTRY = {'main', '__main__', 'cli', 'run', 'start', 'execute', 'handle', 'dispatch'}
 LABELS = {'--help': ['帮助', '用法', '显示帮助', '帮助选项', '帮助信息', 'help', '-h'],
           '--version': ['版本', '版本号', 'version'], '--verbose': ['详细输出', '详细日志'],
@@ -42,6 +42,8 @@ def usage(text, kind):
         role = '断言' if ASSERT.search(text) else '测试配置' if text.startswith('@') else '测试输入'
     elif kind != '实现':
         role = kind
+    elif flags:
+        role = '参数'
     elif FAIL.search(text):
         role = '报错'
     elif OUTPUT.search(text):
@@ -109,16 +111,59 @@ def entry_path(start, incoming, nodes, kinds):
     return []
 
 
+def split_comments(raw, intervals):
+    """语法树的列按字节计算。保留多个块注释前后及中间的代码。"""
+    data = bytearray(raw.encode())
+    comments = []
+    for start, end in intervals:
+        comments.append(data[start:end].decode())
+        data[start:end] = b' ' * len(data[start:end])
+    return data.decode(), ' '.join(comments)
+
+
+def result_lines(rows, start, end, cond, lang):
+    """只查找条件体里的结果，同时支持单行分支和独占一行的左花括号。"""
+    begin = cond or start
+    header = rows[begin-1].strip()
+    indent = len(rows[begin-1]) - len(rows[begin-1].lstrip())
+    braces = False
+    for i in range(begin, min(end, begin + 16) + 1):
+        raw = rows[i-1]
+        text = raw.strip()
+        if not text:
+            continue
+        if cond and i == begin:
+            if lang == 'python':
+                text = header.partition(':')[2].strip()
+            else:
+                braces = '{' in header
+                text = header.partition('{')[2] if braces else header.partition(')')[2]
+                if not braces and header.endswith(')'):
+                    text = ''
+        elif cond:
+            if text == '{':
+                braces = True
+                continue
+            if text.startswith('}') or (not braces and len(raw)-len(raw.lstrip()) <= indent):
+                break
+        if match := RESULT.search(text):
+            yield i
+            if match[0].split('(')[0].strip() in ('exit', 'quit', 'abort', 'raise', 'throw', 'return'):
+                break
+
+
 def index_features(graph, notes):
-    lines = {f: s.splitlines() for f, s in graph['sources'].items()}
+    lines = {f: s.split('\n') for f, s in graph['sources'].items()}
+    tests = {(t['test_id'].split('::')[0], t['line']): t for _, t in candidates(graph)}
     kinds = {f: category(f) for f in lines}
+    for file, _ in tests:
+        kinds[file] = '测试'
     graph['overview'] = overview(graph, lines, kinds)
     nodes = {n['id']: n for n in graph['nodes']}
     defs, children = defaultdict(list), defaultdict(list)
     for n in nodes.values():
         defs[n['file']].append(n)
         children[n['file'], n['parent'], n['name']].append(n)
-    tests = {(t['test_id'].split('::')[0], t['line']): t for _, t in candidates(graph)}
     incoming, outgoing = defaultdict(list), defaultdict(list)
     for edge in graph['edges']:
         incoming[edge['target']].append(edge)
@@ -143,18 +188,19 @@ def index_features(graph, notes):
                 continue
             # 说明文字可供检索，但不能把注释里的命令当成实现。
             if i in notes.get(file, ()):
-                column = notes[file][i]
-                code, comment = raw.encode()[:column], raw.encode()[column:]
-                for flag in sorted(set(OPTION.findall(comment.decode()))):
+                rows[i-1], comment = split_comments(raw, notes[file][i])
+                for flag in sorted(set(OPTION.findall(comment))):
                     refs[flag].append(ref(file, i, '注释', node))
-                text = code.decode().strip()
+                text = rows[i-1].strip()
                 if not text:
                     continue
-            if node and kind == '实现' and (m := CALLBACK.search(text)):
-                targets = (children[file, node['id'], m[1]] or
-                           [n for n in children[file, None, m[1]] if n['qualname'] == m[1]])
+            if kind == '实现' and (m := CALLBACK.search(text)):
+                targets = (node and children[file, node['id'], m[1]]) or [
+                    n for n in children[file, None, m[1]] if not n.get('class_id')]
                 for target in targets:
-                    callbacks[node['id']].append((i, target))
+                    # 模块顶层的登记只能关联到本行的选项，不能串到其他登记。
+                    key = node['id'] if node else (file, i)
+                    callbacks[key].append((i, target))
             if kind == '测试' and active:
                 test = tests.get((file, active[0]['line']))
                 if test and i == active[0]['line']:
@@ -185,13 +231,22 @@ def index_features(graph, notes):
                      len(triggers[tid]), tid)
             related[term].append((score, test))
 
+    def add_assertion(steps, tid, trigger):
+        if not tid:
+            return
+        for assertion in test_refs[tid]:
+            if trigger and trigger['file'] == assertion['file'] and assertion['line'] < trigger['line']:
+                continue
+            if assertion not in steps:
+                steps.append(assertion)
+            break
+
     def route(anchor, callback, trigger_ref, tid):
         steps, gaps = [], []
         if trigger_ref:
             steps.append(trigger_ref)
         if not anchor:
-            if tid and test_refs[tid]:
-                steps.append(test_refs[tid][0])
+            add_assertion(steps, tid, trigger_ref)
             return steps, None, ['缺少可定位的实现，请查看原文或搜索文件。']
         n = nodes[anchor['node']] if anchor['node'] else None
         path = entry_path(n['id'], incoming, nodes, kinds) if n else []
@@ -210,7 +265,7 @@ def index_features(graph, notes):
             steps.append(anchor)
         if callback:
             line, target = callback
-            steps.append(ref(n['file'], line, '回调登记', n))
+            steps.append(ref(anchor['file'], line, '回调登记', n))
             gaps.append('回调登记与实际派发之间有动态连接，需核对同次运行。')
             n = target
         if not n:
@@ -238,26 +293,13 @@ def index_features(graph, notes):
             gaps.append('未找到与该触发方式关联的条件。')
         target = anchor if anchor['role'] in ('文案', '报错') and not callback else None
         if not target and (callback or anchor['role'] == '直接引用' or cond == start):
-            begin = cond or start
-            for i in range(begin, min(n['end'], begin + 16) + 1):
-                text = rows[i-1].strip()
-                if i > begin and cond and text and (
-                        len(rows[i-1]) - len(rows[i-1].lstrip()) <=
-                        len(rows[cond-1]) - len(rows[cond-1].lstrip())):
-                    break
-                if RESULT.search(text) and not text.startswith(('#', '//', '"""')):
-                    target = ref(file, i, '结果候选', n)
-                    steps.append(target)
-                    if re.search(r'\b(?:exit|quit|abort|raise|throw|return)\b', text):
-                        break
+            for i in result_lines(rows, start, n['end'], cond, n['language']):
+                target = ref(file, i, '结果候选', n)
+                steps.append(target)
         if not target:
             target = ref(file, cond or start, '核对位置', n)
             gaps.append('尚未定位结果，先核对候选行。')
-        if tid and test_refs[tid]:
-            assertion = next((r for r in test_refs[tid] if not trigger_ref
-                              or r['line'] >= trigger_ref['line']), None)
-            if assertion and assertion not in steps:
-                steps.append(assertion)
+        add_assertion(steps, tid, trigger_ref)
         return steps, target, gaps
 
     features = []
@@ -293,7 +335,12 @@ def index_features(graph, notes):
         # 同一触发词可能对应多个实现，保留可分别选择的候选。
         alternatives = sorted(choices.values(), key=lambda item: item[0]) or [((), None)]
         for _, anchor in alternatives[:6]:
-            registrations = callbacks.get(anchor['node']) if anchor and anchor['role'] == '参数' else None
+            registrations = []
+            if anchor and anchor['role'] == '参数':
+                key = anchor['node'] or (anchor['file'], anchor['line'])
+                registrations = callbacks.get(key, [])
+                inline = [r for r in registrations if r[0] == anchor['line']]
+                registrations = inline or registrations
             for callback in (registrations or [None])[:4]:
                 steps, target, gaps = route(anchor, callback, usage_ref, tid)
                 identity = (graph['snapshot_id'], term, anchor, callback and (callback[0], callback[1]['id']))

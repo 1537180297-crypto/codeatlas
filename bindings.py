@@ -16,7 +16,7 @@ def module_files(path, lang, module, files):
             if '/src/' in path:
                 roots.append(path.split('/src/')[0] + '/src')
         bases = {posixpath.normpath(posixpath.join(root, suffix)) for root in roots}
-        return {base + ext for base in bases for ext in ('.py', '/__init__.py')} & files
+        return {posixpath.normpath(base + ext) for base in bases for ext in ('.py', '/__init__.py')} & files
     if not module.startswith('.'):
         return set()
     base = posixpath.normpath(posixpath.join(parent, module))
@@ -28,7 +28,7 @@ def module_files(path, lang, module, files):
                 return {source}
     if base in files:
         return {base}
-    return {base + mid + '.' + ext for mid in ('', '/index')
+    return {posixpath.normpath(base + mid + '.' + ext) for mid in ('', '/index')
             for ext in ('js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs')} & files
 
 
@@ -73,12 +73,17 @@ class Bindings:
         self.by_scope = defaultdict(list)
         for n in nodes:
             self.by_name[n['language'], n['name']].append(n)
-            self.by_scope[n['file'], n['parent'], n['name']].append(n)
+            self.by_scope[n['file'], n.get('class_id') or n['parent'], n['name']].append(n)
 
-    def scope_chain(self, caller):
+    def scope_chain(self, caller, class_scope):
+        if class_scope:
+            yield class_scope
         while caller:
             yield caller
-            caller = self.nodes[caller]['parent']
+            node = self.nodes[caller]
+            if node['language'] in ('java', 'cpp') and node.get('class_id'):
+                yield node['class_id']
+            caller = node['parent']
         yield None
 
     def imported(self, file, lang, binding, attrs):
@@ -109,20 +114,19 @@ class Bindings:
         if not re.fullmatch(r'[\w$]+(?:\.[\w$]+)*', target):
             return [], False, '间接调用或动态表达式，目标未知'
         name, *attrs = target.split('.')
-        for owner in self.scope_chain(caller):
+        if site.get('block_shadow'):
+            return [], False, '局部绑定，运行时目标未知'
+        for owner in self.scope_chain(caller, site.get('class_scope')):
             key = file, owner, name
-            if attrs and lang == 'python' and name in ('self', 'cls') and len(attrs) == 1 and owner:
-                cls = self.nodes[owner]['qualname'].rpartition('.')[0]
-                if cls and not cls.endswith('<locals>'):
-                    matches = [n for n in self.by_scope[file, None, attrs[0]]
-                               if n['qualname'] == cls + '.' + attrs[0]]
+            if len(attrs) == 1 and owner in self.nodes:
+                cls = self.nodes[owner].get('class_id')
+                if cls and (name in ('self', 'cls') if lang == 'python' else name == 'this'):
+                    matches = self.by_scope[file, cls, attrs[0]]
                     return matches, True, '同类方法静态引用，运行时可能重写'
             if key in self.shadow:
                 return [], False, '形参或局部赋值，运行时目标未知'
             refs = self.imports.get(key, [])
             local = self.by_scope.get(key, [])
-            if lang == 'python':
-                local = [n for n in local if owner or n['qualname'] == name]
             if refs:
                 options = [n for ref in refs for n in self.imported(file, lang, ref, attrs)]
                 if not attrs:
@@ -130,7 +134,8 @@ class Bindings:
                 evidence = '显式导入 ' + '、'.join(f'{r[0]} (L{r[2]})' for r in refs)
                 if not options:
                     evidence += '，仓库内未定位导出定义'
-                return options, len(refs) == 1 and not local, evidence
+                # 多次导入同一个包的不同子模块，根名称仍指向同一个包。
+                return options, len({(mod, symbol) for mod, symbol, _ in refs}) == 1 and not local, evidence
             if not attrs and local:
                 return local, True, '同文件作用域内定义'
         if attrs:

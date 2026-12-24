@@ -1,10 +1,14 @@
 """B 阶段离线回归。真实 Click 隔离与复用另见 verify_b.py。"""
+from http.client import HTTPConnection
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread
 import unittest
 from unittest.mock import patch
 
 import runner
+import serve
 from coverage_check import check_feature, compatible, observations
 from selection import candidates
 from snapshot import snapshot
@@ -252,6 +256,230 @@ class CoverageTest(unittest.TestCase):
             self.write_files(root)
             (root/'tool.py').write_text('pass')
         with patch('coverage_check.download', side_effect=fetch):
-            check_feature(self.g,self.id)
+            note = check_feature(self.g,self.id)
+            self.assertIn('快照已变化', note)
+            self.assertIn('未消耗', note)
         execute.assert_not_called()
         self.assertIn('快照已变化', self.g['runs'][-1]['reason'])
+
+    @patch('runner.execute')
+    def test_failed_supplement_can_retry(self, execute):
+        def fetch(url, revision, root):
+            root.mkdir()
+            self.write_files(root)
+
+        execute.side_effect = OSError('offline')
+        with patch('coverage_check.download', side_effect=fetch):
+            note = check_feature(self.g, self.id)
+            self.assertIn('未执行', note)
+            self.assertIn('未消耗', note)
+            self.assertTrue(self.g['runs'][-1]['reason'])
+            execute.side_effect = lambda root, graph, run: run.update(status='failed')
+            self.assertIn('补选 1 例', check_feature(self.g, self.id))
+            self.assertEqual(len(self.g['runs']), 2)
+            self.assertIn('预算已用完', check_feature(self.g, self.id))
+            self.assertEqual(execute.call_count, 2)
+
+    @patch('coverage_check.download')
+    def test_project_failure_only_blocks_same_project(self, download):
+        self.run.update(status='not_run', reason='预置依赖缺失或不兼容 · missing')
+        self.assertIn('预置依赖', check_feature(self.g, self.id))
+        self.run.update(reason='项目声明不支持 Python 3.12')
+        self.assertIn('3.12', check_feature(self.g, self.id))
+        download.assert_not_called()
+        self.run.update(environment_id='older')
+        download.side_effect = OSError('offline')
+        with self.assertRaises(OSError):
+            check_feature(self.g, self.id)
+        download.assert_called_once()
+
+    def test_retry_persisted_when_run_count_stays_constant(self):
+        def fetch(url, revision, root):
+            root.mkdir()
+            self.write_files(root)
+
+        def execute(root, graph, run):
+            run.update(status='passed', environment_id='image', policy=runner.POLICY,
+                       seconds=runner.TIMEOUT)
+            graph['events'].append(dict(self.event, run_id=run['run_id'], scenario_id=run['scenario_id']))
+
+        with TemporaryDirectory() as tmp, patch.object(serve, 'STORE', Path(tmp)), \
+                patch('coverage_check.download', side_effect=fetch), \
+                patch('runner.execute', side_effect=OSError('offline')) as sandbox, \
+                serve.ThreadingHTTPServer(('127.0.0.1', 0), serve.Handler) as server:
+            serve.publish('retry', self.g)
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            def check():
+                conn = HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    conn.request('POST', '/report/retry/check', json.dumps(self.id), {
+                        'Host': serve.ADDRESS, 'Origin': 'http://' + serve.ADDRESS,
+                        'Content-Type': 'application/json'})
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    data = json.loads(response.read())
+                    saved = json.loads((serve.STORE/'retry/atlas.json').read_bytes())
+                    self.assertEqual(saved['runs'], data['runs'])
+                    self.assertEqual(saved['events'], data['events'])
+                    return data['note']
+                finally:
+                    conn.close()
+
+            try:
+                self.assertIn('未消耗', check())
+                sandbox.side_effect = execute
+                self.assertIn('补选 1 例', check())
+                self.assertIn('复用', check())
+                self.assertEqual(sandbox.call_count, 2)
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+class BindingRegressionTest(unittest.TestCase):
+    def test_class_body_is_not_module(self):
+        g = sample({'app.py': '''from lib import prompt
+class Option:
+    prompt: str
+    from lib import save
+    def read(self): return prompt()
+def main(): save()
+''', 'lib.py': 'def prompt(): pass\ndef save(): pass'}, 'class')
+        self.assertEqual([e['target'] for e in g['edges']], ['lib.py:1:1'])
+
+    def test_instance_methods_stay_in_class(self):
+        for ext, source in [('js', 'class A { save(){} } function main(){save()}'),
+                            ('ts', 'class A { save(){} } function main(){save()}'),
+                            ('java', 'class A {void f(){save();}} class B {void save(){}}'),
+                            ('cpp', 'class B {void save(){}}; void f(){save();}')]:
+            with self.subTest(lang=ext):
+                g = sample({'app.'+ext:source}, 'members')
+                self.assertTrue(g['sites'])
+                self.assertFalse(g['edges'])
+
+    def test_shared_package_and_conflicting_imports(self):
+        g = sample({'app.py': '''import pkg.a
+import pkg.b
+if flag:
+    from pkg.a import run
+else:
+    from pkg.b import run
+def main():
+    pkg.a.run()
+    pkg.b.run()
+    run()
+''', 'pkg/a.py':'def run(): pass', 'pkg/b.py':'def run(): pass'}, 'pkg')
+        self.assertEqual([s['status'] for s in g['sites']], ['resolved','resolved','candidate'])
+        self.assertEqual([e['target'] for e in g['edges']], ['pkg/a.py:1:1','pkg/b.py:1:1'])
+
+    def test_package_root(self):
+        g = sample({'__init__.py':'def root_fn(): pass',
+                    'pkg/app.py':'from .. import root_fn\ndef main(): root_fn()',
+                    'index.ts':'export function idx() {}',
+                    'sub/app.ts':'import {idx} from ".."; function main(){idx()}'}, 'root')
+        self.assertEqual({e['target'].split(':')[0] for e in g['edges']}, {'__init__.py','index.ts'})
+
+    def test_python_binding_patterns(self):
+        g = sample({'lib.py':'def run(): pass', 'app.py':'''from lib import run
+def loop(items):
+    for run in items: run()
+def context():
+    with manager as run: run()
+def handle():
+    try: pass
+    except Error as run: run()
+def unpack():
+    a, [b, *run] = values
+    run()
+def main(): run()
+'''}, 'patterns')
+        self.assertEqual([s['status'] for s in g['sites']], ['unknown']*4 + ['resolved'])
+
+    def test_script_binding_patterns(self):
+        for ext in ('js','ts'):
+            with self.subTest(ext=ext):
+                g = sample({'lib.'+ext:'export function cb(){}', 'app.'+ext:'''import {cb} from "./lib";
+const arrow = cb => cb();
+function param({cb}){ cb(); }
+function nested({x:[cb]}){ cb(); }
+function object(obj){ const {cb} = obj; cb(); }
+function array(obj){ let [x, cb] = obj; cb(); }
+function loop(items){ for(const cb of items) cb(); cb(); }
+function error(){ try{} catch(cb){ cb(); } cb(); }
+function alias({cb:other}){ cb(); }
+function scope(obj){ { const {cb}=obj; cb(); } cb(); }
+'''}, 'patterns')
+                self.assertEqual([s['status'] for s in g['sites']],
+                                 ['unknown']*6 + ['resolved','unknown','resolved','resolved','unknown','resolved'])
+
+
+class IndexRegressionTest(unittest.TestCase):
+    def test_comment_ranges_and_braces(self):
+        for ext in ('java','cpp','c','js','ts'):
+            with self.subTest(ext=ext):
+                decl = 'function main(args)' if ext in ('js','ts') else 'int main(int args)'
+                code = decl + ''' {
+    // --danger
+    /* --secret
+    */ /* 中文 */ if (has("--fast")) /* --ignored */
+    {
+        return 42;
+    }
+}'''
+                if ext == 'java':
+                    code = 'class App {\n'+code+'\n}'
+                g = sample({'app.'+ext:code}, 'comments')
+                for term in ('--danger','--secret','--ignored'):
+                    self.assertIsNone(feature(g,term)['target'])
+                target = feature(g,'--fast')['target']
+                self.assertEqual(code.splitlines()[target['line']-1].strip(), 'return 42;')
+
+    def test_flag_precedes_output_keywords(self):
+        g = sample({'app.py':'''def register_options():
+    def show_help(value):
+        if value:
+            exit()
+    register("--help", help="Show this message", callback=show_help)
+def main(args, log, exit):
+    if "--debug" in args and log:
+        return 42
+    if "--stop" in args and exit:
+        return 0
+    if "--short" in args: return 2
+'''}, 'options')
+        self.assertIn('回调登记', [r['role'] for r in feature(g,'--help')['steps']])
+        for term, expected in [('--help',4),('--debug',8),('--stop',10),('--short',11)]:
+            f = feature(g, term)
+            self.assertEqual([s['line'] for s in f['steps'] if s['role']=='结果候选'], [expected])
+
+    def test_unittest_role_and_addressable_tests(self):
+        g = sample({'testapi.py':'''import unittest
+class TestApp(unittest.TestCase):
+    def test_flag(self):
+        result = invoke("--flag")
+        self.assertTrue(result)
+'''}, 'tests')
+        f = feature(g, '--flag')
+        self.assertEqual(f['test_ids'], ['testapi.py::TestApp::test_flag'])
+        self.assertIsNone(f['target'])
+
+    def test_module_callback_does_not_leak_to_other_flags(self):
+        g = sample({'app.py':'''def show_help(value):
+    if value:
+        exit()
+register("--help", help="Show this message", callback=show_help)
+register("--other")
+'''}, 'module')
+        self.assertEqual(feature(g, '--help')['target']['line'], 3)
+        self.assertIsNone(feature(g, '--other')['target'])
+
+    def test_no_earlier_or_duplicate_assertion(self):
+        g = sample({'test_use.py':'''def test_flags():
+    assert call("--early")
+    result = call("--later")
+    assert result
+'''}, 'assertions')
+        self.assertEqual([r['line'] for r in feature(g,'--early')['steps']], [2])
+        self.assertEqual([r['line'] for r in feature(g,'--later')['steps']], [3,4])

@@ -144,4 +144,5 @@ def run_test(root, graph, test, *, enabled=True, feature=None):
         execute(root, graph, run)
     except (OSError, ValueError, subprocess.SubprocessError):
         # 保留最近一个准备步骤的失败原因，绝不在宿主机重试。
+        run.setdefault('reason', '隔离执行器启动异常，请检查 Docker 和 gVisor')
         return

@@ -146,7 +146,7 @@ function show(n,line=n.line,el=null,site=null){
   $('position').textContent = n.file+'　L'+line+(site?':'+site.column:'')+' · '+depth(n.file)+(n.reason?' · '+n.reason:'');
   locate(n.file,line,site);
   relationships(n,site);
-  if(el && !n.id){
+  if(n.event && !n.id){
     const options = (n.candidates||[]).map(id=>index.get(id)).filter(Boolean);
     $('candidates').textContent = options.length?'候选定义 · 尚未唯一定位':'没有可跳转的候选定义，已显示事件原始位置';
     for(const option of options) definition('candidates',option);
@@ -178,7 +178,8 @@ function forRun(r){
 }
 function symbolTarget(ref){
   const n=index.get(ref?.node);
-  return ref?.role==='核对位置' && n?.file===ref.file && n.line===ref.line;
+  return ['核对位置','入口候选','测试名称','直接引用'].includes(ref?.role) &&
+    n?.file===ref.file && n.line===ref.line;
 }
 function hit(r,ref){
   const symbol=symbolTarget(ref);
@@ -233,7 +234,7 @@ function observedChain(target){
   $('chain').replaceChildren();
   for(const e of chain){
     const b=button('chain','#'+e.frame_id+' · '+e.qualname,
-      where(e)+(e.node?'':' · 定义未唯一匹配'),()=>showRef(e));
+      where(e)+(e.node?'':' · 定义未唯一匹配'),()=>show(index.get(e.node)||e,e.line));
     b.dataset.ref=where(e);
   }
 }
@@ -319,14 +320,18 @@ async function choose(f){
   }
   if(version===request) renderRoute();
 }
+function containsTerm(q,term){
+  if(!q.includes(term)) return false;
+  return !/^[a-z0-9_]+$/.test(term) || new RegExp('\\b'+term+'\\b').test(q);
+}
 function score(f,q){
   if(!q) return 1;
   const term=f.trigger.toLowerCase();
   if(term.startsWith('--') && f.aliases.includes(q)) return 105;
   if(term===q) return 100;
-  if(term.startsWith('--') && (q.includes(term) || f.aliases.some(a=>a==='-h'?q===a:q.includes(a)))) return 90;
+  if(term.startsWith('--') && (q.includes(term) || f.aliases.some(a=>a==='-h'?q===a:containsTerm(q,a)))) return 90;
   if(term.includes(q)) return 60;
-  if(term.length>=2 && q.includes(term)) return 50;
+  if(term.length>=2 && containsTerm(q,term)) return 50;
   return 0;
 }
 function find(submit=false){
@@ -347,7 +352,7 @@ function find(submit=false){
       (raw?'未找到对应行为，已转到原文检索。':'缺少可用的行为材料，可按文件、定义或原文查找。');
     $('filter').value=raw;
     search();
-    tab('search');
+    if(submit) tab('search');
     return;
   }
   $('hint').textContent = (g.overview?.purpose?'':'未找到 README 用途说明。')+
@@ -375,4 +380,3 @@ if(!events.length){
 tab(events.length?'trace':'search');
 search();
 find();
-if(!g.features && events.length) tab('trace');

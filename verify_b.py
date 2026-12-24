@@ -102,6 +102,27 @@ def help_feature(graph):
     return feature
 
 
+def static_checks(graph):
+    """固定 Click 版本上回归类属性、重复包导入和断言顺序。"""
+    edges = {edge['site_id']: edge['target'] for edge in graph['edges']}
+    sites = [s for s in graph['sites']
+             if (s['file'] == CORE and s['line'] == 3372 and s['callee'] == 'prompt')
+             or (s['file'] == 'tests/test_utils.py' and 811 <= s['line'] <= 860
+                 and s['callee'].startswith('click.utils.'))]
+    assert len(sites) == 9
+    for site in sites:
+        assert site['status'] == 'resolved' and site['candidates'] == [edges[site['site_id']]]
+        expected = 'termui' if site['callee'] == 'prompt' else 'utils'
+        assert edges[site['site_id']].startswith(f'src/click/{expected}.py:')
+    for f in graph['features']:
+        steps = f['steps']
+        assert len({(s['role'], s['file'], s['line'], s['node']) for s in steps}) == len(steps)
+    steps = next(f['steps'] for f in graph['features'] if f['trigger'] == '--debug-logger-name')
+    assert [(s['role'], s['line']) for s in steps] == [('测试输入', 507), ('断言', 510)]
+    return dict(resolved=[dict(site_id=s['site_id'], target=edges[s['site_id']]) for s in sites],
+                edge_count=len(edges), checked_features=len(graph['features']), debug_steps=steps)
+
+
 def evidence(graph, feature):
     assert len(graph['runs']) == 2
     runs = []
@@ -117,6 +138,7 @@ def evidence(graph, feature):
     repeat = check_feature(graph, feature['feature_id'])
     assert '复用' in repeat and len(graph['runs']) == 2
     return dict(source=CLICK, revision=REVISION, question=QUESTION, expected=EXPECTED,
+                static_checks=static_checks(graph),
                 feature_id=feature['feature_id'], steps=feature['steps'], runs=runs, repeat=repeat)
 
 

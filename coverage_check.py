@@ -4,6 +4,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import runner
+from events import BLOCKED
 from selection import candidates
 from snapshot import download, github
 
@@ -51,20 +52,37 @@ def check_feature(graph, feature_id):
         image = runner.image_id()
     except (ValueError, OSError, subprocess.SubprocessError):
         return '无法核实当前隔离镜像，未复用或补选。'
-    used = set()
+    used, blocked = set(), {}
     for run in graph['runs']:
         if compatible(graph, run, tests, image):
+            if run['status'] == 'not_run':
+                reason = run.get('reason') or ''
+                if reason.startswith(tuple(BLOCKED.values())):
+                    blocked[run['project']] = reason
+                continue
             used.add(run['test_id'])
             if observations(graph, run, feature['target']):
                 return f'复用同版、同环境和策略的记录，已观测到{goal}。'
-    if any(r.get('feature_id') for r in graph['runs']):
+    if any(r.get('feature_id') and r['status'] != 'not_run' for r in graph['runs']):
         return f'本报告的一次补选预算已用完，当前环境下未观测到{goal}。'
-    test = next((tests[tid] for tid in feature['test_ids'] if tid in tests and tid not in used), None)
+    related = [tests[tid] for tid in feature['test_ids'] if tid in tests and tid not in used]
+    test = next((t for t in related if t['project'] not in blocked), None)
     if not test:
+        if related:
+            return '同环境下项目预检查未通过，未补选。' + blocked[related[0]['project']]
         return f'未观测到{goal}，没有其他可定位的相关同步测试。'
     # 重新取固定提交，避免把网页传入的路径或不完整的文本快照作为挂载目录。
     with TemporaryDirectory() as tmp:
         root = Path(tmp) / 'repo'
         download(graph['source'], graph['revision'], root)
         runner.run_test(root, graph, test, feature=feature)
+    # 只保留最后一次无事件的未执行补选，避免临时故障重试时不断累积空记录。
+    previous = graph['runs'][-2]
+    if (previous.get('feature_id') and previous['status'] == 'not_run'
+            and not any(e.get('run_id') == previous['run_id'] for e in graph['events'])):
+        del graph['runs'][-2]
+    latest = graph['runs'][-1]
+    if latest['status'] == 'not_run':
+        reason = latest.get('reason') or '未收到隔离执行器的启动结果'
+        return f'补选未执行，未消耗预算。{reason}'
     return '按触发词与测试输入或名称的关联补选 1 例，已用完本报告的补选预算。'
