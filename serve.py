@@ -8,10 +8,12 @@ from uuid import uuid4
 from atlas import analyze, github, HERE
 from report import export, render
 from coverage_check import check_feature
+from reader import profiles, respond
 
 STORE = HERE / 'reports' / 'web'
 ADDRESS = '127.0.0.1:8765'
 BUSY = Lock()
+ASKING = Lock()
 
 
 def publish(key, graph):
@@ -73,6 +75,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == '/':
             return self.send((HERE/'import.html').read_bytes(), 'text/html')
+        if self.path == '/models':
+            return self.send(profiles())
         if self.path == '/history':
             rows = sorted(STORE.glob('*/summary.json'), key=lambda f: f.stat().st_mtime, reverse=True)
             return self.send([json.loads(f.read_bytes()) for f in rows])
@@ -86,12 +90,35 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(page.read_bytes())
         self.send_error(404)
 
+    def answer(self, key, preview):
+        if not ASKING.acquire(False):
+            return self.send({'error': '已有问答进行中，请稍后再试'}, status=409)
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 16384:
+                raise ValueError('问答请求为空或过长')
+            data = json.loads(self.rfile.read(size))
+            graph = json.loads((STORE/key/'atlas.json').read_bytes())
+            result = respond(graph, data, preview)
+        except ValueError as exc:
+            return self.send({'error': str(exc)}, status=400)
+        except (KeyError, OSError, TypeError):
+            return self.send({'error': '报告缺失或格式不兼容'}, status=400)
+        except RuntimeError as exc:
+            return self.send({'error': str(exc)}, status=502)
+        finally:
+            ASKING.release()
+        self.send(result)
+
     def do_POST(self):
+        qa = re.fullmatch(r'/report/([a-z0-9-]{1,48})/(preview|ask)', self.path)
         check = re.fullmatch(r'/report/([a-z0-9-]{1,48})/check', self.path)
         if (self.headers.get('Host') != ADDRESS or self.headers.get('Origin') != 'http://' + ADDRESS
-                or (self.path != '/import' and not check)
+                or (self.path != '/import' and not check and not qa)
                 or self.headers.get('Content-Type') != 'application/json'):
             return self.send_error(403)
+        if qa:
+            return self.answer(qa[1], qa[2] == 'preview')
         if not BUSY.acquire(False):
             return self.send({'error': '已有导入或补选正在进行，请稍后重试'}, status=409)
         try:

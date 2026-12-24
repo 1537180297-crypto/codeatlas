@@ -10,7 +10,7 @@ def read_evidence(graph, file, start, end, run_ids=()):
         raise ValueError('报告缺少快照编号')
     if file not in graph['sources']:
         raise ValueError('快照中没有该文件')
-    lines = graph['sources'][file].split('\n')
+    lines = graph['sources'][file].replace('\r\n', '\n').replace('\r', '\n').split('\n')
     if lines[-1] == '':
         lines.pop()
     if not 1 <= start <= end <= len(lines) or end - start >= 80:

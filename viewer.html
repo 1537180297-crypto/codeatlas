@@ -75,6 +75,17 @@ mark{background:#fbe6a0;color:#10293e;border-radius:3px}#files{width:auto}
 #env,#manifest{max-height:36vh;overflow:auto}#links{max-height:30vh}#position{margin-top:3px}
 @media(max-width:800px){section{display:block}#steps,#events,#list{max-height:35vh}article{margin-top:10px}
 header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:block}form button{padding:8px 12px}}
+#reader{margin-bottom:12px;border-left:4px solid #00836d}
+#reader summary{font-weight:650;color:#006459}
+#reader input[type=number]{width:6em;padding:6px}
+#reader .row{margin:8px 0}
+#reader pre{max-height:220px;overflow:auto;background:#eef4f8;padding:10px}
+#reader textarea{width:100%;font:inherit;padding:10px;border:1px solid #bdcedc;border-radius:7px;resize:vertical}
+#reader .primary{color:white;background:#006c60}
+#answers>div{border-top:1px solid #dbe4ed;margin-top:12px;padding-top:10px}
+#answers button{width:auto;margin:3px;color:#006459;padding:4px 8px;font-size:13px}
+#answers p{margin:8px 0}
+#qaState{color:#875019}
 </style>
 <header><div><a href="/" id="back" hidden>切换报告 / 导入</a><b>CodeAtlas</b><span id="project"></span></div></header>
 <main>
@@ -103,6 +114,21 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <select id="keyLine" aria-label="跳到关键行"></select></div>
 <button id="now" title="回到当前事件"></button></div>
 </article>
+<article id="reader"><details id="qa"><summary>AI 问答 · 对照源码与运行</summary>
+<small id="qaState" role="status">离线报告可查源码与回放。请在本机服务中打开报告使用问答。</small>
+<div id="qaControls" hidden>
+<div class="row"><button id="useLine">取当前行及前后两行</button><strong id="qaFile"></strong>
+<label>从 <input id="fromLine" type="number" min="1"></label>
+<label>到 <input id="toLine" type="number" min="1"> 行</label></div>
+<small>也可以在下方源码中拖选连续行。每次最多 80 行，按整次运行查证，忽略播放器的实例筛选。</small>
+<div class="row">运行 A<select id="runA" aria-label="问答运行 A"></select>
+对照 B<select id="runB" aria-label="问答运行 B"></select></div>
+<textarea id="askText" rows="2" maxlength="800" aria-label="向模型提问" placeholder="例如，为什么两次都进入帮助回调，只有一次提前退出？"></textarea>
+<div class="row"><select id="model" aria-label="模型配置"></select>
+<button id="preview">预览发送内容</button><button id="ask" class="primary" disabled>确认发送</button></div>
+<small>仅向所选模型发送下方预览资料及固定讲解指令。请检查敏感信息，调用可能计费。历史回答仅保留在当前页面。</small>
+<pre id="payload" hidden></pre></div>
+<div id="answers"></div></details></article>
 <section>
 <aside><nav><button data-view="route">功能路线</button><button data-view="search">源码检索</button><button data-view="trace">运行事件</button></nav>
 <div id="route">

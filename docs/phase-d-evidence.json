@@ -1,0 +1,125 @@
+{
+  "snapshot_id": "local@38917da28db43787abab1ae4214b4093fb69d2c79d97fb599127ca8939b1563a",
+  "file": "src/click/decorators.py",
+  "runs": [
+    {
+      "run_id": "dfb7234600804e5aa4ca3981badcc355",
+      "scenario_id": "dfb7234600804e5aa4ca3981badcc355/1"
+    },
+    {
+      "run_id": "bc4c2eed87e1497380236fed3c7b04c8",
+      "scenario_id": "bc4c2eed87e1497380236fed3c7b04c8/1"
+    }
+  ],
+  "input": {
+    "question": "为什么两次都进了帮助回调，只有一次提前退出？请分别引用两次运行事件和源码条件。",
+    "source": {
+      "L560": "    def show_help(ctx: Context, param: Parameter, value: bool) -> None:",
+      "L561": "        \"\"\"Callback that print the help page on ``<stdout>`` and exits.\"\"\"",
+      "L562": "        if value and not ctx.resilient_parsing:",
+      "L563": "            echo(ctx.get_help(), color=ctx.color)",
+      "L564": "            ctx.exit()"
+    },
+    "runs": {
+      "A": {
+        "label": "greet",
+        "status": "passed",
+        "truncated": false,
+        "events": {
+          "A#331": "line L560",
+          "A#773": "call L560",
+          "A#774": "line L562",
+          "A#775": "return L562"
+        }
+      },
+      "B": {
+        "label": "greet --help",
+        "status": "passed",
+        "truncated": false,
+        "events": {
+          "B#331": "line L560",
+          "B#733": "call L560",
+          "B#734": "line L562",
+          "B#735": "line L563",
+          "B#1485": "line L564",
+          "B#1502": "raise L564",
+          "B#1503": "unwind L564"
+        }
+      }
+    }
+  },
+  "results": {
+    "deepseek-v4-flash": {
+      "displayed": {
+        "facts": [
+          {
+            "text": "运行A（greet）记录了进入帮助回调：先 line L560、call L560，随后 line L562 并 return L562，未记录到执行 L563 或 L564 的事件。",
+            "refs": [
+              "A#331",
+              "A#773",
+              "A#774",
+              "A#775"
+            ]
+          },
+          {
+            "text": "运行B（greet --help）同样先 line L560、call L560、line L562，之后继续 line L563、line L564，并出现 raise L564 与 unwind L564，即 L564 的 ctx.exit() 抛出异常使回调退出。",
+            "refs": [
+              "B#331",
+              "B#733",
+              "B#734",
+              "B#735",
+              "B#1485",
+              "B#1502",
+              "B#1503"
+            ]
+          },
+          {
+            "text": "源码条件：L562 为 `if value and not ctx.resilient_parsing:`，只有该条件成立才执行 L563（echo 帮助）与 L564（ctx.exit()）。",
+            "refs": [
+              "L562",
+              "L563",
+              "L564"
+            ]
+          },
+          {
+            "text": "源码 L560 是 show_help 的定义，其 docstring（L561）说明该回调打印帮助并退出。",
+            "refs": [
+              "L560",
+              "L561"
+            ]
+          }
+        ],
+        "hypotheses": [
+          {
+            "text": "两次运行都在 call L560 后走到 L562，说明帮助回调被调用了；运行A 的 L562 以 return 结束且没有后续 L563/L564 事件，与其 `value` 为假或 `ctx.resilient_parsing` 为真一致，因而未进入打印与退出分支。",
+            "refs": [
+              "A#773",
+              "A#774",
+              "A#775",
+              "L562"
+            ]
+          },
+          {
+            "text": "运行B 走完 L562 后进入 L563、L564，说明 L562 条件成立（value 为真且非 resilient_parsing），因此 ctx.exit() 抛出的异常（raise/unwind L564）是其提前退出的直接原因，而运行A 是正常从条件判断返回。",
+            "refs": [
+              "B#735",
+              "B#1485",
+              "B#1502",
+              "B#1503",
+              "L562",
+              "L564"
+            ]
+          }
+        ],
+        "unknowns": [
+          "两次运行中 `value` 与 `ctx.resilient_parsing` 的实际取值未记录，上述归因仅能由控制流推断，不能作为事实。",
+          "运行A 的 label 为 greet，命令行是否真的未传 --help 参数、以及是否以 resilient_parsing 方式解析，资料中未直接给出。",
+          "两份事件流中 L560 之前（如 A#331、B#331）的过程未提供，无法确认进入回调前的参数解析细节。"
+        ]
+      }
+    },
+    "qwen-plus": {
+      "http_status": 400
+    }
+  }
+}
