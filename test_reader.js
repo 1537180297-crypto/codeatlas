@@ -110,6 +110,34 @@ test('补查确认只标出新增片段和新增事件',()=>{
   assert.deepEqual([...reader.addedEvidence(before,after)],['other.py S2:L4–S2:L5','C#8']);
 });
 
+test('仅提出补查不展示空首答，已有内容则保留',()=>{
+  const pending={status:'needs_confirmation',unknowns:['缺少观测引用']};
+  assert.ok(reader.pendingAnswer({...pending,steps:[]}));
+  assert.ok(reader.pendingAnswer({...pending,candidates:[]}));
+  assert.equal(reader.pendingAnswer({...pending,steps:[{}]}),false);
+  assert.equal(reader.pendingAnswer({...pending,candidates:[{}]}),false);
+  assert.equal(reader.pendingAnswer({status:'complete',unknowns:['未知']}),false);
+});
+
+test('预览精确标记去重后不连续的行',()=>{
+  const before={sources:{S1:{}},runs:{}};
+  const after={sources:{S1:{},S2:{file:'a.py',lines:{'S2:L1':'','S2:L4':'','S2:L5':''}}},runs:{}};
+  assert.deepEqual([...reader.addedEvidence(before,after)],['a.py S2:L1、S2:L4–S2:L5']);
+});
+
+test('追问时保留选中项，并重新排序前十六个候选',()=>{
+  const items=Array.from({length:20},(_,i)=>({feature_id:String(i)}));
+  reader.score=(f,q)=>f.feature_id===q?10:0;
+  const selected=new Set(['18']);
+  for(const q of ['19','7']){
+    const ranked=reader.rankCandidates(items,q,selected);
+    assert.equal(ranked.length,16);
+    assert.equal(ranked[0].feature_id,'18');
+    assert.equal(ranked[1].feature_id,q);
+  }
+});
+
+
 test('候选对照和三场景回答只要求当前模式字段，跨文件引用可定位',()=>{
   const cards=[], jumps=[];
   const makeEl=tag=>({tag,textContent:'',children:[],append(el){this.children.push(el)}});

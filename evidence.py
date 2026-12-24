@@ -105,10 +105,20 @@ def candidates(graph, question, ids):
         for entry in entries or graph.get('nodes', []):
             name = entry.get('role') or entry.get('qualname') or entry['file']
             if name not in used:
-                pool.append((dict(trigger=name, target=entry), '项目入口或定义备选'))
+                target = dict(entry, node=entry.get('node') or entry.get('id'))
+                pool.append((dict(trigger=name, target=target), '项目入口或定义备选'))
                 used.add(name)
             if len(pool) >= 5:
                 break
+    if not ids:
+        # 同一触发词的多个解释仍可对照，但不挤掉其它同分触发词。
+        distinct, duplicates, seen = [], [], set()
+        for item in pool:
+            trigger = item[0]['trigger']
+            (duplicates if trigger in seen else distinct).append(item)
+            seen.add(trigger)
+        hits = [item for item in distinct + duplicates if '备选' not in item[1]]
+        pool = hits + [item for item in distinct + duplicates if '备选' in item[1]]
     return pool[:5]
 
 
@@ -120,6 +130,7 @@ class ReadingPlan:
         self.nodes = {n['id']: n for n in graph.get('nodes', [])}
         self.lines = {}
         self.spans = []
+        self.locations = {}
         self.refs = {}
         self.tools = []
         self.events = {}
@@ -164,13 +175,15 @@ class ReadingPlan:
             start, end = max(1, start), min(len(rows), end)
         if not 1 <= start <= end <= len(rows) or end-start >= 80:
             return False
-        if any(f == file and a <= start and end <= b for f, a, b in self.spans):
+        # 重叠窗口只新增尚未授权的行，原行保留首次分配的编号。
+        new_lines = [i for i in range(start, end+1) if not self.source_key(file, i)]
+        if not new_lines:
             return False
         if len(self.spans) >= (MAX_RANGES if strict else 9) or len({file, *(f for f, _, _ in self.spans)}) > (MAX_FILES if strict else 5):
             self.warnings.append('已达到片段或文件上限')
             return False
         name = 'S' + str(len(self.spans)+1)
-        part = {f'{name}:L{i}': rows[i-1] for i in range(start, end+1)}
+        part = {f'{name}:L{i}': rows[i-1] for i in new_lines}
         sources = self.payload['sources']
         sources[name] = dict(file=file, lines=part)
         if len(self.text()) > (MAX_CHARS if strict else 13500):
@@ -178,18 +191,18 @@ class ReadingPlan:
             self.warnings.append('部分源码超出字符预算')
             return False
         self.spans.append((file, start, end))
-        for i, key in enumerate(part, start):
+        for i, key in zip(new_lines, part):
             self.refs[key] = dict(snapshot_id=self.snapshot, file=file, line=i)
+            self.locations[file, i] = key
         return True
 
     def around(self, ref, radius=2):
         if ref and ref.get('file') and ref.get('line'):
-            self.window(ref['file'], ref['line']-radius, ref['line']+radius)
+            return self.window(ref['file'], ref['line']-radius, ref['line']+radius)
+        return False
 
     def source_key(self, file, line):
-        for i, (f, a, b) in enumerate(self.spans, 1):
-            if f == file and a <= line <= b:
-                return f'S{i}:L{line}'
+        return self.locations.get((file, line))
 
     def add_event(self, prefix, e, cap=MAX_CHARS):
         run = self.payload['runs'][prefix]
@@ -200,12 +213,48 @@ class ReadingPlan:
             return False
         events[key] = (f"{e['event']} {source} {e.get('qualname','?')} "
                        f"frame={e.get('frame_id')} parent={e.get('parent_frame_id')}")
+        run['events_truncated'] = len(events) < run['total_events']
         if len(self.text()) > cap:
             del events[key]
+            run['events_truncated'] = True
             return False
-        run['events_truncated'] = len(events) < run['total_events']
         self.refs[key] = dict(self.refs[source], run_id=e['run_id'], scenario_id=e['scenario_id'], seq=e['seq'])
         return True
+
+    def map_events(self, cap, previous=()):
+        """轮流取各次运行的首尾，再按序展示。补查只处理新窗口覆盖的行。"""
+        groups = {}
+        for p, rows in self.events.items():
+            chosen = []
+            for e in rows:
+                key = self.source_key(e['file'], e['line'])
+                if key and key not in previous:
+                    chosen.append(e)
+            groups[p] = chosen
+        for i in range(100):
+            for p, rows in groups.items():
+                if i < len(rows):
+                    index = i//2 if i % 2 == 0 else -1-i//2
+                    self.add_event(p, rows[index], cap)
+        for run in self.payload['runs'].values():
+            run['events'] = dict(sorted(run['events'].items(), key=lambda pair: int(pair[0][2:])))
+
+    def definition(self, symbol):
+        if symbol in self.nodes:
+            return self.nodes[symbol]
+        for field in ('qualname', 'name'):
+            matches = [n for n in self.nodes.values() if n.get(field) == symbol]
+            if matches:
+                return matches[0] if len(matches) == 1 else None
+        # 兼容带模块前缀的 Python 限定名，必须同时匹配模块路径和符号。
+        matches = []
+        for node in self.nodes.values():
+            suffix = '.' + node['qualname']
+            if node['file'].endswith('.py') and symbol.endswith(suffix):
+                module = node['file'][:-3].removesuffix('/__init__').replace('/', '.')
+                if ('.'+module).endswith('.'+symbol[:-len(suffix)]):
+                    matches.append(node)
+        return matches[0] if len(matches) == 1 else None
 
     def trace_windows(self):
         self.lookup('测试源码与断言')
@@ -252,16 +301,25 @@ class ReadingPlan:
                 raise ValueError('选区超出预算')
         self.lookup('定义与关键判断')
         anchors = []
-        nodes = set()
+        selected = set()
         if data.get('selection'):
-            nodes.update(n['id'] for n in self.nodes.values() if n['file'] == sel['file']
-                         and n['line'] <= sel['start'] <= n['end'])
+            selected.update(n['id'] for n in self.nodes.values() if n['file'] == sel['file']
+                            and (n.get('first') or n['line']) <= sel['end'] and n['end'] >= sel['start'])
+        nodes = selected.copy()
         if data['mode'] == 'explain' and not data.get('feature_ids'):
+            if not pool or all('备选' in reason for _, reason in pool):
+                tests = {(r['test'] or '').split('::')[0] for r in self.payload['runs'].values()}
+                counts = Counter(e['node'] for rows in self.events.values() for e in rows
+                                 if e.get('node') in self.nodes and e['file'] not in tests)
+                hot = [self.nodes[k] for k, _ in counts.most_common(2)]
+                pool = [(dict(trigger=n['qualname'], target=dict(n, node=n['id'])), '运行热点备选')
+                        for n in hot] + pool
             pool = pool[:2]
         for i, (feature, reason) in enumerate(pool, 1):
             steps = feature.get('steps', [])
             target = feature.get('target') or next(iter(feature.get('source_refs', [])), None)
             if not target:
+                self.warnings.append(f"候选 {feature['trigger']} 缺少可定位的出处")
                 continue
             refs = [target]
             for role in ('关键判断', '入口', '入口候选', '回调登记', '测试输入'):
@@ -269,18 +327,29 @@ class ReadingPlan:
                 if step:
                     refs.append(step)
             cid = 'F'+str(i)
+            self.around(target, 4)
+            if not self.source_key(target['file'], target['line']):
+                self.around(target, 0)
+            if not self.source_key(target['file'], target['line']):
+                self.warnings.append(f"候选 {cid} {feature['trigger']} 因预算或源码缺失未纳入本次分析")
+                continue
             self.payload['candidates'][cid] = dict(trigger=feature['trigger'][:160], basis=reason)
             node = self.nodes.get(target.get('node'))
             if node:
                 nodes.add(node['id'])
                 refs.insert(1, node)
             anchors.append((cid, refs))
-            self.around(target, 4)
+        if data['mode'] == 'compare' and not anchors:
+            raise ValueError('没有可引用的候选，请缩小选区或重新选择入口')
+        sites = {s['site_id']: s for s in self.g.get('sites', [])}
+        priority = [s for s in sites.values() if s['caller_id'] in selected and s['status'] == 'resolved'][:2]
+        for site in priority:
+            if not self.source_key(site['file'], site['line']):
+                self.around(site, 1)
         self.trace_windows()
         self.lookup('跨文件局部路径')
         # 最多两跳，静态边始终与观测到的调用分开。
-        sites = {s['site_id']: s for s in self.g.get('sites', [])}
-        nearby = []
+        nearby = [s['site_id'] for s in priority]
         incoming = nodes.copy()
         for _ in range(2):
             edges = [e for e in self.g.get('edges', []) if e['source'] in nodes or e['target'] in incoming]
@@ -306,6 +375,7 @@ class ReadingPlan:
                 nearby.append(site['site_id'])
                 if len(nearby) >= 10:
                     break
+        definitions = []
         for sid in nearby[:10]:
             site = sites[sid]
             # 行为检索已有跨文件路线，不再沿通用工具函数扩散到无关模块。
@@ -320,19 +390,15 @@ class ReadingPlan:
             self.payload['sites'][code] = dict(source=key, caller=site['caller_id'], callee=site['callee'][:100],
                 status=site['status'], targets=site['candidates'][:3], basis=site['evidence'][:160])
             self.refs[code] = dict(self.refs[key], site_id=sid)
-            if follow_external:
-                for target in site['candidates'][:3]:
-                    definition = self.nodes.get(target)
-                    if definition and not self.source_key(definition['file'], definition['line']):
-                        self.around(definition, 1)
+            if site['status'] == 'resolved' and len(site['candidates']) == 1:
+                definitions.append(site['candidates'][0])
+        # 只展开唯一解析的目标，优先已选位置和路线中直接可见的调用点。
+        for target in list(dict.fromkeys(definitions))[:2]:
+            definition = self.nodes.get(target)
+            if definition and not self.source_key(definition['file'], definition['line']):
+                self.around(definition, 1)
         self.lookup('事件映射')
-        # 各场景轮流分配剩余空间，避免第一条长轨迹耗光预算。
-        groups = {p: [e for e in rows if self.source_key(e['file'], e['line'])]
-                  for p, rows in self.events.items()}
-        for i in range(100):
-            for p, rows in groups.items():
-                if i < len(rows):
-                    self.add_event(p, rows[i], 21500)
+        self.map_events(21500)
         if len(self.text()) > MAX_CHARS:
             raise ValueError('资料超出字符预算，请减少候选')
         return self
@@ -340,6 +406,7 @@ class ReadingPlan:
     def supplement(self, requests):
         """只接受快照内精确位置。不解析表达式，不读取磁盘，不接受模型自定运行。"""
         before = len(self.refs)
+        previous = set(self.locations.values())
         for req in requests[:3]:
             self.lookup('受限补查')
             if not isinstance(req, dict):
@@ -349,9 +416,8 @@ class ReadingPlan:
                 symbol = req['symbol']
                 if not isinstance(symbol, str) or not 0 < len(symbol) <= 200:
                     continue
-                matches = [n for n in self.nodes.values() if symbol in (n['qualname'], n['id'], n['name'])]
-                if len(matches) == 1:
-                    n = matches[0]
+                n = self.definition(symbol)
+                if n:
                     self.window(n['file'], n['line'], min(n['end'], n['line']+14), True)
             elif kind == 'source' and set(req) == {'kind', 'file', 'start', 'end'}:
                 file, a, b = req['file'], req['start'], req['end']
@@ -366,6 +432,8 @@ class ReadingPlan:
                     if not self.source_key(e['file'], e['line']):
                         self.window(e['file'], e['line'], e['line'], True)
                     self.add_event(prefix, e)
+        if len(self.locations) > len(previous):
+            self.map_events(MAX_CHARS, previous)
         return len(self.refs) > before
 
 

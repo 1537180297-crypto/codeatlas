@@ -129,7 +129,15 @@ function addedEvidence(before,after){
   for(const [key,part] of Object.entries(after.sources)){
     if(!before.sources[key]){
       const lines=Object.keys(part.lines);
-      added.push(part.file+' '+lines[0]+'–'+lines.at(-1));
+      const ranges=[];
+      for(const line of lines){
+        const number=Number(line.split(':L')[1]), last=ranges.at(-1);
+        if(last && number===last.end+1){
+          last.end=number;
+          last.to=line;
+        }else ranges.push({from:line,to:line,end:number});
+      }
+      added.push(part.file+' '+ranges.map(r=>r.from===r.to?r.from:r.from+'–'+r.to).join('、'));
     }
   }
   for(const [prefix,run] of Object.entries(after.runs)){
@@ -138,6 +146,17 @@ function addedEvidence(before,after){
     }
   }
   return added;
+}
+
+function pendingAnswer(result){
+  return result.status==='needs_confirmation' && !result.steps?.length && !result.candidates?.length;
+}
+
+function rankCandidates(features,query,selected){
+  const ranked=features.map(f=>({f,rank:score(f,query)}));
+  ranked.sort((a,b)=>Number(selected.has(b.f.feature_id))-Number(selected.has(a.f.feature_id)) ||
+    b.rank-a.rank);
+  return ranked.slice(0,16).map(row=>row.f);
 }
 
 async function initReader(){
@@ -202,30 +221,39 @@ async function initReader(){
       if(el.selectedIndex<0) el.selectedIndex=0;
     }
   }
+  function refreshCandidates(){
+    if($('qaMode').value!=='compare') return;
+    const menu=$('qaCandidates'), selected=new Set(Array.from(menu.selectedOptions,o=>o.value));
+    const features=(g.features||[]).filter(f=>f.snapshot_id===g.snapshot_id);
+    const items=rankCandidates(features,$('askText').value.trim().toLowerCase(),selected);
+    menu.replaceChildren();
+    for(const f of items){
+      const ref=f.target||f.source_refs?.[0];
+      menu.add(new Option(f.trigger+(ref?' · '+where(ref):''),f.feature_id,false,selected.has(f.feature_id)));
+    }
+  }
   function modeChanged(){
     const mode=$('qaMode').value;
     updateFeature();
     $('candidateBox').hidden=mode!=='compare';
     $('pinLabel').hidden=mode==='selection';
     $('runC').hidden=mode==='selection';
-    if(mode==='compare'){
-      const query=$('askText').value.toLowerCase();
-      const items=(g.features||[]).filter(f=>f.snapshot_id===g.snapshot_id)
-        .sort((a,b)=>score(b,query)-score(a,query)).slice(0,16);
-      $('qaCandidates').replaceChildren();
-      for(const f of items){
-        const ref=f.target||f.source_refs?.[0];
-        $('qaCandidates').add(new Option(f.trigger+(ref?' · '+where(ref):''),f.feature_id));
-      }
-    }
+    refreshCandidates();
     clearPreview();
   }
   $('qaMode').onchange=modeChanged;
+  $('askText').oninput=refreshCandidates;
+  for(const id of ['fromLine','toLine']){
+    $(id).oninput=$(id).onchange=()=>{
+      $('pinSource').checked=true;
+      clearPreview();
+    };
+  }
   $('compareEntrances').hidden=false;
   $('compareEntrances').onclick=()=>{
     if(busy) return;
     openPanel();
-    $('askText').value=$('question').value;
+    if($('question').value.trim()) $('askText').value=$('question').value.trim();
     $('qaMode').value='compare';
     $('pinSource').checked=false;
     for(const id of ['runA','runB','runC']) $(id).value='';
@@ -235,7 +263,7 @@ async function initReader(){
   };
   $('declineExtra').onclick=()=>{
     clearPreview();
-    state.textContent='未发送补查资料，已保留下方回答。';
+    state.textContent='未发送补查资料。';
   };
   updateRuns();
   new MutationObserver(updateRuns).observe($('runChoice'),{childList:true});
@@ -304,7 +332,8 @@ async function initReader(){
         throw Error('无法连接问答服务');
       }
       const result=await readReply(res);
-      if(send) renderAnswer(data,profile.model,result);
+      const waiting=pendingAnswer(result);
+      if(send && !waiting) renderAnswer(data,profile.model,result);
       if(send && result.status!=='needs_confirmation'){
         clearPreview();
         state.textContent='回答已生成。切换模型后可重新预览同一问题。';
@@ -322,7 +351,9 @@ async function initReader(){
           const delta=addedEvidence(before,after);
           $('ask').textContent='确认发送补查资料';
           $('declineExtra').hidden=false;
-          state.textContent='已保留首次回答。请核对新增资料：'+delta.join('、')+'。确认后才会重发完整资料。';
+          $('declineExtra').textContent=waiting?'不发送补查资料':'不发送新增资料，保留已有回答';
+          state.textContent=(waiting?'模型请求补充证据后再作答。':'已保留首次回答。')+
+            '请核对新增资料：'+delta.join('、')+'。确认后才会重发完整资料。';
         }
       }
     }catch(err){

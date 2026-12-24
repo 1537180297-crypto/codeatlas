@@ -8,7 +8,7 @@ from secrets import token_urlsafe
 from threading import Lock
 from time import monotonic
 
-from evidence import ReadingPlan, read_evidence, valid_reference
+from evidence import MAX_TOOLS, ReadingPlan, read_evidence, valid_reference
 
 MODELS = {
     'deepseek': ('deepseek-v4-flash', 'DEEPSEEK_API_KEY', 'api.deepseek.com',
@@ -167,7 +167,7 @@ def complete(profile, content, instruction=SYSTEM):
 
 def verify_answer(answer, ctx, refs):
     if not isinstance(answer, dict):
-        raise RuntimeError('模型回答格式无效')
+        raise FormatError('模型回答格式无效')
     labels = dict(facts='事实', hypotheses='推测', unknowns='未知')
     result = dict(facts=[], hypotheses=[], unknowns=[])
     for group, rows in result.items():
@@ -194,7 +194,7 @@ def verify_answer(answer, ctx, refs):
             rows.append(dict(text=item['text'][:1200],
                              refs=[dict(refs[k], key=k) for k in dict.fromkeys(keys)]))
     if not any(result.values()):
-        raise RuntimeError('模型没有返回可用结论')
+        raise FormatError('模型没有返回可用结论')
     return result
 
 
@@ -205,8 +205,9 @@ C1 表示静态调用点，A#3 表示运行 A 的事件。静态候选不说明�
 exit_code 是测试进程退出码，程序的结果请查测试断言。未知的变量值不能写成事实。
 每项必须有直接支持的 refs。kind 用 fact 或 hypothesis。无依据或矛盾之处写入 unknowns 字符串数组。
 确实缺证据时可附 requests 数组，最多三条，仅限以下结构（示例值需替换）：
-{"kind":"definition","symbol":"完整限定名"}、{"kind":"source","file":"快照内相对路径","start":1,"end":5}、
+{"kind":"definition","symbol":"节点编号或限定名"}、{"kind":"source","file":"快照内相对路径","start":1,"end":5}、
 {"kind":"event","run":"A","seq":3}。不得要求执行命令。资料足够请省略 requests。
+symbol 优先直接复制 sites 中的 targets 节点编号，也可用不含模块前缀的限定名（如 Class.method），同名时请提供编号。
 """
 SCHEMAS = {
     'explain': """按入口、关键判断、结果给出 3–7 个阅读步骤，覆盖所有已选运行。每个场景引用该场景事件及对应源码。
@@ -290,6 +291,8 @@ def checked_items(plan, answer):
     for item in items[:12]:
         keys, text = item.get('refs'), item.get('text')
         cid = item.get('id')
+        if compare and isinstance(cid, str) and cid in plan.payload['candidates'] and not plan.payload['candidates'][cid]['refs']:
+            continue
         if (not isinstance(text, str) or not text.strip() or not isinstance(keys, list)
                 or not 1 <= len(keys) <= 20 or not all(isinstance(k, str) and k in plan.refs for k in keys)):
             missing.append('缺少可核对的引用')
@@ -307,7 +310,8 @@ def checked_items(plan, answer):
             row.update(id=cid, trigger=pool[cid]['trigger'], recommended=item.get('recommended') is True)
         valid.append(row)
     if compare:
-        missing.extend(f'{k} 缺少对照依据' for k in plan.payload['candidates'] if k not in seen)
+        missing.extend(f'{k} 缺少对照依据' for k, c in plan.payload['candidates'].items()
+                       if c['refs'] and k not in seen)
     else:
         used = {ref['key'] for row in valid for ref in row['refs']}
         missing.extend(f'运行 {k} 缺少观测引用' for k, run in plan.payload['runs'].items()
@@ -379,6 +383,9 @@ def agent_response(graph, data, preview):
             result['unknowns'].append('请求未获得新增证据，可能越界、位置不明确或预算不足')
         if not missing:
             return result
+        if len(plan.tools) >= MAX_TOOLS:
+            result['unknowns'].append('已达到查询上限，保留已核实的部分。')
+            return result
         # 在原范围重新按场景和候选核对编号，不推断不存在的行号。
         plan.lookup('核对已授权的候选与场景')
         previous = result
@@ -403,6 +410,7 @@ def respond(graph, data, preview):
         raise ValueError('问题或证据已变化，请重新预览')
     try:
         answer = complete(data['profile'], content)
+        return verify_answer(answer, ctx, refs)
     except FormatError:
         answer = complete(data['profile'], content, SYSTEM+'严格输出一个完整 JSON 对象，缩短回答。')
-    return verify_answer(answer, ctx, refs)
+        return verify_answer(answer, ctx, refs)
