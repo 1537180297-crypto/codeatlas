@@ -17,18 +17,22 @@ small{display:block;color:#61768b;font-weight:400;font-size:13px}
 em{font-style:normal;font-size:14px;color:#914f10}.passed{color:#007365}article a:last-child{font-size:13px;color:#577185}
 @media(max-width:560px){form{align-items:stretch;flex-direction:column}article{padding:12px}header span{display:none}}
 </style>
-<header><div><b>CodeAtlas</b><span>本地工作区　/　B 阶段</span>
+<header><div><b>CodeAtlas</b><span>本地工作区　/　C 阶段</span>
 <h1>从使用现象找到源码与测试</h1>
 <form><input aria-label="公开仓库根链接" required placeholder="https://github.com/benjaminp/six" autocomplete="off">
 <button>导入仓库</button></form>
 <p>自动锁定提交并索引用法和实现。符合条件时先隔离运行一个 Python 测试，选择功能后最多再补选一个。</p>
 <p role="status" id="note"></p></div></header>
-<main><h2>历史报告</h2><div id="history"></div></main>
+<main><div id="example" hidden><h2>从示例开始</h2>
+<article><a href="/report/c-greet/atlas.html">Click · 为什么传入 --help 会提前退出？
+<small>受控样例　对照三种输入，查看条件、输出与退出码</small></a><a href="/report/c-greet/atlas.html">打开回放 →</a></article></div>
+<h2>历史报告</h2><div id="history"></div></main>
 <script>
 const form=document.querySelector('form'),note=document.querySelector('#note'),list=document.querySelector('#history');
-const labels={static:'静态快照',passed:'通过',failed:'测试失败',error:'执行异常',not_run:'未执行',timeout:'超时',skipped:'跳过',prepare_failed:'准备失败',output_limit:'输出超限'};
+const labels={pending:'测试准备或运行中 · 可先阅读',static:'静态快照',passed:'通过',failed:'测试失败',error:'执行异常',not_run:'未执行',timeout:'超时',skipped:'跳过',prepare_failed:'准备失败',output_limit:'输出超限'};
 async function refresh(){
  const rows=await (await fetch('/history')).json();
+ document.querySelector('#example').hidden=!rows.some(r=>r.key==='c-greet');
  list.replaceChildren();
  if(!rows.length)list.textContent='导入后，每次运行会保留一份独立报告。';
  for(const r of rows){

@@ -1,9 +1,9 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CodeAtlas · 行为与源码</title>
+<title>CodeAtlas · 源码与回放</title>
 <link rel="icon" href="data:,">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f2f5f9;color:#172e43;font:15px/1.55 system-ui;overflow-wrap:anywhere}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#f2f5f9;color:#172e43;font:15px/1.55 system-ui;overflow-wrap:anywhere}
 header{background:#10293e;color:white}header>div,main{max-width:1480px;margin:auto;padding:18px 4%}
 header b{color:#70ecd2;font-size:22px;margin-right:22px}header a{color:#91f2dc;float:right;padding-top:5px}
 #project{font-size:14px;color:#d6e6f5}#stats{margin:5px 0;color:#41617d;font-size:14px}
@@ -21,14 +21,48 @@ form button{background:#006c60;color:white;text-align:center;font-weight:650;wid
 #matches{display:flex;gap:8px;overflow:auto;padding-bottom:3px}#matches button{width:auto;flex:none;max-width:280px;font-size:14px}
 nav{display:flex;gap:5px;margin-bottom:12px}nav button{text-align:center;font-size:14px;padding:8px 2px}
 #steps,#evidence,#list,#events,#links,#entries{max-height:48vh;overflow:auto}
-#steps,#events,#list{max-height:64vh}aside button,#links button{font-size:14px}
+#steps,#events,#list{max-height:62vh}aside button,#links button{font-size:14px}
 #observed,#more{margin-top:10px}#chain,#extra{max-height:34vh;overflow:auto}
 #chain button{border-left:3px solid #15816f}
 #summary{margin:7px 0;color:#006459;font-size:14px}
 #components{margin:5px 0;color:#006459}
 #steps button{background:white;border-left:2px solid #bfd4e7;border-radius:0;margin:0;text-align:left}
 #steps button:hover,#steps button.active{background:#e2f6f1;border-left-color:#117f70}
-#steps button small{font-family:Consolas,monospace;margin-top:3px}#gaps{font-size:13px;margin:10px 0}
+#steps button small{margin-top:3px}#gaps{font-size:13px;margin:10px 0}
+#steps button{padding:8px 10px}#steps button strong{display:block;color:#006459;font-size:13px}
+#steps button small:last-child{font:12px/1.5 Consolas,monospace;color:#607895}
+#progress{float:right;font-size:13px;color:#006459;padding:3px 8px;background:#e0f6ef;border-radius:5px}
+#progress.warn,#notice:not(:empty){color:#884713;background:#fff1db}
+#notice:not(:empty){margin:6px 0;padding:6px 10px;border-radius:6px}
+#player{margin-bottom:14px;padding:12px 18px}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.row button{width:auto;margin:0;text-align:center;padding:6px 12px;font-size:14px}
+.row select{margin:0;min-width:140px;flex:1}
+button:disabled{cursor:default;opacity:.5}
+#play{background:#006c60;color:white;min-width:76px}
+#scrub{flex:1;min-width:100px;accent-color:#008370;padding:0;cursor:pointer}
+#meter{font:14px Consolas,monospace;color:#325973}
+#now{padding:0;background:transparent;width:auto}#now:hover{text-decoration:underline}
+#transport{margin-top:10px}#now{font-size:13px;margin-top:6px;color:#255574}
+#exampleInfo{margin-top:8px;font-size:14px;color:#006459}
+#outputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
+#outputs button{font-size:14px}#outputs pre{font-size:12px;white-space:pre-wrap;margin-bottom:2px}
+#name{flex:1;min-width:120px}#returnTo{color:#006459}
+#events,#steps{position:relative}#events button{margin-top:3px;padding:7px 10px}
+#events button.active{background:#cef4e8}
+#events button small{font-size:12px}
+#guide{margin:6px 0}#guide button{padding:4px 10px}
+#traceHeading{margin:6px 0}#context{margin:5px 0;color:#006459}
+#overview{padding-top:10px;padding-bottom:10px}
+#overview>summary{font-weight:650;font-size:15px;color:#184561}
+#overview[open]>summary{margin-bottom:7px}
+header>div{padding-top:10px;padding-bottom:10px}
+main{padding-top:12px}#player,#overview{margin-bottom:10px}
+#overview form{margin-top:9px}#matches button{padding:5px 10px}
+#player select{font-size:13px}
+@media(max-width:800px){#progress{float:none;display:inline-block}#progress[hidden]{display:none}
+#player{padding:10px}#runChoice,#instance{flex-basis:100%}#scrub{order:5;flex-basis:100%}
+.row button{padding:6px 8px}#steps button{padding:6px 9px}}
 #checks{margin-top:14px}#checks button{padding:7px 10px}
 #run{margin-top:14px;border-left:4px solid #cb861b;font-size:14px}#run.passed{border-color:#048572}
 #candidates:not(:empty){margin-top:12px;color:#874806}
@@ -44,7 +78,8 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 </style>
 <header><div><a href="/" id="back" hidden>切换报告 / 导入</a><b>CodeAtlas</b><span id="project"></span></div></header>
 <main>
-<article id="overview">
+<details id="overview" open style="background:white;border:1px solid #dbe4ed;border-radius:12px;padding-inline:18px">
+<summary><span id="progress" role="status"></span>项目概览与行为查找</summary>
 <button id="purpose" hidden></button><div id="stats"></div>
 <details><summary>项目目录、入口与分析范围</summary>
 <div id="directories"></div><div id="components"></div><div id="entries"></div><pre id="manifest"></pre></details>
@@ -52,11 +87,27 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <form id="find"><input id="question" aria-label="描述想了解的现象" maxlength="300" placeholder="描述现象，例如「为什么加上帮助选项就提前退出」" autocomplete="off">
 <button>查找行为</button></form>
 <small id="hint" role="status"></small><div id="matches"></div>
+</details>
+<article id="player">
+<div class="row"><strong>源码与回放</strong>
+<select id="runChoice" aria-label="选择测试、运行与场景"></select>
+<select id="instance" aria-label="按重复调用实例查看" hidden></select></div>
+<div id="notice" role="status"></div>
+<div id="exampleInfo" hidden></div>
+<details id="comparison" hidden><summary>比较输入、命令输出和退出码</summary><div id="outputs"></div></details>
+<div id="transport" hidden>
+<div class="row">
+<button id="prev">上一步</button><button id="play">播放</button><button id="next">下一步</button>
+<input id="scrub" type="range" min="0" step="1" aria-label="跳到事件">
+<span id="meter"></span>
+<select id="keyLine" aria-label="跳到关键行"></select></div>
+<button id="now" title="回到当前事件"></button></div>
 </article>
 <section>
 <aside><nav><button data-view="route">功能路线</button><button data-view="search">源码检索</button><button data-view="trace">运行事件</button></nav>
 <div id="route">
 <strong id="title">从上方选择一个功能</strong><small id="intro">阅读顺序仅供定位，点击步骤可查原文。</small>
+<div id="guide" class="row" hidden><button id="reverse">从结果倒查</button><button id="branches">展开分支与引用</button></div>
 <div id="steps"></div>
 <details id="more" hidden><summary>展开中间引用、参数和测试断言</summary><div id="extra"></div></details>
 <details id="observed" hidden><summary>本次实际调用链</summary><div id="chain"></div></details>
@@ -64,11 +115,12 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <details id="refs" hidden><summary>触发词的其他出处</summary><div id="evidence"></div></details>
 </div>
 <div id="search" hidden><input id="filter" placeholder="搜索函数、路径或全文" aria-label="搜索函数、路径或全文"><div id="list"></div></div>
-<div id="trace" hidden><select id="runChoice" aria-label="选择运行"></select><div id="events"></div></div>
+<div id="trace" hidden><small id="traceHeading"></small><div id="events"></div></div>
 </aside>
 <div style="min-width:0">
 <article>
-<h2 id="name"></h2><small id="position"></small><div id="summary" role="status"></div><div id="candidates"></div>
+<div class="row"><h2 id="name"></h2><button id="returnTo" disabled>← 返回上次位置</button></div>
+<small id="position"></small><small id="context"></small><div id="summary" role="status"></div><div id="candidates"></div>
 <select id="files" aria-label="快照文件"></select><pre id="code"></pre>
 <details id="relationships" open><summary>定义与静态调用关系</summary><div id="links"></div></details>
 </article>

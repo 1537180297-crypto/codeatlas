@@ -21,7 +21,7 @@ def publish(key, graph):
     run = runs[-1] if runs else {}
     label = graph.get('label') or graph.get('sample') or graph['source'].removeprefix('https://github.com/')
     summary = dict(key=key, label=label, run_count=len(runs),
-                   revision=graph['revision'], status=run.get('status', 'static'),
+                   revision=graph['revision'], status='pending' if graph.get('pending') else run.get('status', 'static'),
                    framework=run.get('framework'), count=len(graph['events']),
                    run_id=run.get('run_id'), truncated=run.get('truncated'))
     temp = out/'summary.tmp'
@@ -88,7 +88,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('请输入 GitHub 仓库根链接')
             github(source)
             key = uuid4().hex
-            graph = analyze(source, on_snapshot=lambda g: publish(key, g))
+            # 静态报告先供阅读。只给磁盘上的中间版本标记等待状态。
+            def ready(g):
+                publish(key, dict(g, pending=True))
+
+            graph = analyze(source, on_snapshot=ready)
             publish(key, graph)
             self.send({'key': key})
         except (ValueError, OSError) as exc:
