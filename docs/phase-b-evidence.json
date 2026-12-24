@@ -249,6 +249,62 @@
         564
       ]
     ],
+    "static_checks": {
+      "resolved": [
+        {
+          "site_id": "src/click/core.py:3372:16-3383:10",
+          "target": "src/click/termui.py:129:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:811:12-811:72",
+          "target": "src/click/utils.py:549:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:816:20-816:51",
+          "target": "src/click/utils.py:604:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:818:23-818:64",
+          "target": "src/click/utils.py:604:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:819:32-819:68",
+          "target": "src/click/utils.py:604:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:820:52-822:6",
+          "target": "src/click/utils.py:604:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:823:29-823:70",
+          "target": "src/click/utils.py:604:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:825:12-825:59",
+          "target": "src/click/utils.py:604:1"
+        },
+        {
+          "site_id": "tests/test_utils.py:860:11-860:65",
+          "target": "src/click/utils.py:60:1"
+        }
+      ],
+      "edge_count": 536,
+      "checked_features": 2957,
+      "debug_steps": [
+        {
+          "file": "tests/test_context.py",
+          "line": 507,
+          "role": "测试输入",
+          "node": "tests/test_context.py:436:1"
+        },
+        {
+          "file": "tests/test_context.py",
+          "line": 510,
+          "role": "断言",
+          "node": "tests/test_context.py:436:1"
+        }
+      ]
+    },
     "feature_id": "012e93a27646baaeba99",
     "steps": [
       {
@@ -332,9 +388,9 @@
     "runs": [
       {
         "run": {
-          "run_id": "a68195f7ad4a47fc92c80c9af26ca694",
+          "run_id": "b0a376cd67244d5099b2d9665f4cfab0",
           "snapshot_id": "https://github.com/pallets/click.git@b2e30a175449cfda909ee4fbf4a29a6a071cad53",
-          "scenario_id": "a68195f7ad4a47fc92c80c9af26ca694/1",
+          "scenario_id": "b0a376cd67244d5099b2d9665f4cfab0/1",
           "status": "passed",
           "truncated": false,
           "exit_code": 0,
@@ -380,9 +436,9 @@
       },
       {
         "run": {
-          "run_id": "8f63a8a1fea247c5871e40588e94dd5d",
+          "run_id": "1d3d1a4c8bb44a10ae6f85c0e4d629f8",
           "snapshot_id": "https://github.com/pallets/click.git@b2e30a175449cfda909ee4fbf4a29a6a071cad53",
-          "scenario_id": "8f63a8a1fea247c5871e40588e94dd5d/1",
+          "scenario_id": "1d3d1a4c8bb44a10ae6f85c0e4d629f8/1",
           "status": "passed",
           "truncated": false,
           "exit_code": 0,
