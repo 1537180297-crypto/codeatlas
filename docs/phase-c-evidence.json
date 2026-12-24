@@ -1,0 +1,342 @@
+{
+  "upstream": {
+    "source": "https://github.com/pallets/click",
+    "revision": "b2e30a175449cfda909ee4fbf4a29a6a071cad53"
+  },
+  "snapshot_id": "local@38917da28db43787abab1ae4214b4093fb69d2c79d97fb599127ca8939b1563a",
+  "runs": [
+    {
+      "run_id": "dfb7234600804e5aa4ca3981badcc355",
+      "snapshot_id": "local@38917da28db43787abab1ae4214b4093fb69d2c79d97fb599127ca8939b1563a",
+      "scenario_id": "dfb7234600804e5aa4ca3981badcc355/1",
+      "status": "passed",
+      "truncated": false,
+      "exit_code": 0,
+      "scope": "sys.monitoring · 测试函数及其调用期间的项目主线程，不含收集、其他线程及子进程",
+      "framework": "pytest",
+      "test_id": "test_codeatlas_greet.py::test_default",
+      "project": ".",
+      "line": 5,
+      "environment_id": "sha256:35b194247075590954a59b9d3fd4990d9d1ac199633218bc68cca81779d738ca",
+      "policy": [
+        "--runtime=runsc",
+        "--network=none",
+        "--user=65534:65534",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--cpus=1",
+        "--memory=1g",
+        "--pids-limit=64",
+        "--ulimit=nproc=64",
+        "--log-driver=none",
+        "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"
+      ],
+      "seconds": 30,
+      "python": "3.12.16",
+      "pytest": "8.4.2",
+      "kernel": "4.19.0-gvisor",
+      "checks": {
+        "gvisor": true,
+        "python": true,
+        "network": true,
+        "uid": true,
+        "privileges": true,
+        "credentials": true,
+        "readonly": true,
+        "temporary": true
+      },
+      "removed": true,
+      "example": {
+        "label": "greet",
+        "args": [],
+        "add_help_option": true,
+        "output": "OK\n",
+        "command_exit": 0,
+        "business_calls": 1,
+        "feature_id": "d5056d1546fa911b1e4a",
+        "steps": [
+          {
+            "role": "测试输入",
+            "file": "test_codeatlas_greet.py",
+            "line": 13,
+            "node": "test_codeatlas_greet.py:5:1",
+            "seq": 54,
+            "explanation": "CliRunner 把参数交给 greet。"
+          },
+          {
+            "role": "入口",
+            "file": "src/click/core.py",
+            "line": 1489,
+            "node": "src/click/core.py:1422:5",
+            "seq": 227,
+            "explanation": "创建命令上下文，业务函数还要等待参数解析。"
+          },
+          {
+            "role": "参数解析",
+            "file": "src/click/core.py",
+            "line": 1300,
+            "node": "src/click/core.py:1266:5",
+            "seq": 297,
+            "explanation": "解析输入，检查可用选项。"
+          },
+          {
+            "role": "回调登记",
+            "file": "src/click/decorators.py",
+            "line": 573,
+            "node": "src/click/decorators.py:551:1",
+            "seq": 337,
+            "explanation": "把 show_help 登记为帮助选项的回调。"
+          },
+          {
+            "role": "关键判断",
+            "file": "src/click/decorators.py",
+            "line": 562,
+            "node": "src/click/decorators.py:560:5",
+            "seq": 774,
+            "explanation": "没有传入帮助开关，条件为假。"
+          },
+          {
+            "role": "业务输出",
+            "file": "test_codeatlas_greet.py",
+            "line": 11,
+            "node": "test_codeatlas_greet.py:9:5",
+            "seq": 851,
+            "explanation": "参数解析完成，进入 greet 并输出 OK。"
+          }
+        ],
+        "total": 1107,
+        "matched": 1095,
+        "unmatched": {
+          "限定名或定义范围未匹配": 12
+        }
+      }
+    },
+    {
+      "run_id": "bc4c2eed87e1497380236fed3c7b04c8",
+      "snapshot_id": "local@38917da28db43787abab1ae4214b4093fb69d2c79d97fb599127ca8939b1563a",
+      "scenario_id": "bc4c2eed87e1497380236fed3c7b04c8/1",
+      "status": "passed",
+      "truncated": false,
+      "exit_code": 0,
+      "scope": "sys.monitoring · 测试函数及其调用期间的项目主线程，不含收集、其他线程及子进程",
+      "framework": "pytest",
+      "test_id": "test_codeatlas_greet.py::test_help",
+      "project": ".",
+      "line": 19,
+      "environment_id": "sha256:35b194247075590954a59b9d3fd4990d9d1ac199633218bc68cca81779d738ca",
+      "policy": [
+        "--runtime=runsc",
+        "--network=none",
+        "--user=65534:65534",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--cpus=1",
+        "--memory=1g",
+        "--pids-limit=64",
+        "--ulimit=nproc=64",
+        "--log-driver=none",
+        "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"
+      ],
+      "seconds": 30,
+      "python": "3.12.16",
+      "pytest": "8.4.2",
+      "kernel": "4.19.0-gvisor",
+      "checks": {
+        "gvisor": true,
+        "python": true,
+        "network": true,
+        "uid": true,
+        "privileges": true,
+        "credentials": true,
+        "readonly": true,
+        "temporary": true
+      },
+      "removed": true,
+      "example": {
+        "label": "greet --help",
+        "args": [
+          "--help"
+        ],
+        "add_help_option": true,
+        "output": "Usage: greet [OPTIONS]\n\nOptions:\n  --help  Show this message and exit.\n",
+        "command_exit": 0,
+        "business_calls": 0,
+        "feature_id": "d5056d1546fa911b1e4a",
+        "steps": [
+          {
+            "role": "测试输入",
+            "file": "test_codeatlas_greet.py",
+            "line": 27,
+            "node": "test_codeatlas_greet.py:19:1",
+            "seq": 54,
+            "explanation": "CliRunner 把参数交给 greet。"
+          },
+          {
+            "role": "入口",
+            "file": "src/click/core.py",
+            "line": 1489,
+            "node": "src/click/core.py:1422:5",
+            "seq": 227,
+            "explanation": "创建命令上下文，业务函数还要等待参数解析。"
+          },
+          {
+            "role": "参数解析",
+            "file": "src/click/core.py",
+            "line": 1300,
+            "node": "src/click/core.py:1266:5",
+            "seq": 297,
+            "explanation": "解析输入，检查可用选项。"
+          },
+          {
+            "role": "回调登记",
+            "file": "src/click/decorators.py",
+            "line": 573,
+            "node": "src/click/decorators.py:551:1",
+            "seq": 337,
+            "explanation": "把 show_help 登记为帮助选项的回调。"
+          },
+          {
+            "role": "关键判断",
+            "file": "src/click/decorators.py",
+            "line": 562,
+            "node": "src/click/decorators.py:560:5",
+            "seq": 734,
+            "explanation": "传入帮助开关且没有启用宽容解析，条件成立。"
+          },
+          {
+            "role": "帮助输出",
+            "file": "src/click/decorators.py",
+            "line": 563,
+            "node": "src/click/decorators.py:560:5",
+            "seq": 735,
+            "explanation": "读取帮助文本并输出。"
+          },
+          {
+            "role": "提前退出",
+            "file": "src/click/decorators.py",
+            "line": 564,
+            "node": "src/click/decorators.py:560:5",
+            "seq": 1485,
+            "explanation": "调用 ctx.exit() 结束命令，退出码为 0。"
+          }
+        ],
+        "total": 1640,
+        "matched": 1576,
+        "unmatched": {
+          "限定名或定义范围未匹配": 64
+        }
+      }
+    },
+    {
+      "run_id": "08f86276dc35432bbe443d05018c1e06",
+      "snapshot_id": "local@38917da28db43787abab1ae4214b4093fb69d2c79d97fb599127ca8939b1563a",
+      "scenario_id": "08f86276dc35432bbe443d05018c1e06/1",
+      "status": "passed",
+      "truncated": false,
+      "exit_code": 0,
+      "scope": "sys.monitoring · 测试函数及其调用期间的项目主线程，不含收集、其他线程及子进程",
+      "framework": "pytest",
+      "test_id": "test_codeatlas_greet.py::test_disabled",
+      "project": ".",
+      "line": 33,
+      "environment_id": "sha256:35b194247075590954a59b9d3fd4990d9d1ac199633218bc68cca81779d738ca",
+      "policy": [
+        "--runtime=runsc",
+        "--network=none",
+        "--user=65534:65534",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--cpus=1",
+        "--memory=1g",
+        "--pids-limit=64",
+        "--ulimit=nproc=64",
+        "--log-driver=none",
+        "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"
+      ],
+      "seconds": 30,
+      "python": "3.12.16",
+      "pytest": "8.4.2",
+      "kernel": "4.19.0-gvisor",
+      "checks": {
+        "gvisor": true,
+        "python": true,
+        "network": true,
+        "uid": true,
+        "privileges": true,
+        "credentials": true,
+        "readonly": true,
+        "temporary": true
+      },
+      "removed": true,
+      "example": {
+        "label": "关闭自动帮助 · greet --help",
+        "args": [
+          "--help"
+        ],
+        "add_help_option": false,
+        "output": "Usage: greet [OPTIONS]\n\nError: No such option '--help'.\n",
+        "command_exit": 2,
+        "business_calls": 0,
+        "feature_id": "d5056d1546fa911b1e4a",
+        "steps": [
+          {
+            "role": "测试输入",
+            "file": "test_codeatlas_greet.py",
+            "line": 41,
+            "node": "test_codeatlas_greet.py:33:1",
+            "seq": 54,
+            "explanation": "CliRunner 把参数交给 greet。"
+          },
+          {
+            "role": "入口",
+            "file": "src/click/core.py",
+            "line": 1489,
+            "node": "src/click/core.py:1422:5",
+            "seq": 227,
+            "explanation": "创建命令上下文，业务函数还要等待参数解析。"
+          },
+          {
+            "role": "参数解析",
+            "file": "src/click/core.py",
+            "line": 1300,
+            "node": "src/click/core.py:1266:5",
+            "seq": 297,
+            "explanation": "解析输入，检查可用选项。"
+          },
+          {
+            "role": "关键判断",
+            "file": "src/click/core.py",
+            "line": 1161,
+            "node": "src/click/core.py:1151:5",
+            "seq": 326,
+            "explanation": "命令设置了 add_help_option=False。"
+          },
+          {
+            "role": "关闭帮助",
+            "file": "src/click/core.py",
+            "line": 1162,
+            "node": "src/click/core.py:1151:5",
+            "seq": 327,
+            "explanation": "不创建自动帮助选项。"
+          },
+          {
+            "role": "参数错误",
+            "file": "src/click/parser.py",
+            "line": 367,
+            "node": "src/click/parser.py:363:5",
+            "seq": 374,
+            "explanation": "解析器拒绝未登记的 --help，命令以 2 退出。"
+          }
+        ],
+        "total": 907,
+        "matched": 870,
+        "unmatched": {
+          "限定名或定义范围未匹配": 37
+        }
+      }
+    }
+  ]
+}

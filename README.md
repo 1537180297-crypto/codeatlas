@@ -1,6 +1,8 @@
-# CodeAtlas · V0.5 B 阶段
+# CodeAtlas · V0.5 C 阶段
 
 粘贴公开 GitHub 仓库根链接，保存当前提交的源码与函数地图。输入使用时看到的现象、命令参数或报错，查看带文件和行号的实现候选。在隔离环境可用时自动选择已有 Python 测试，核对实际运行是否抵达目标。无需模型密钥。
+
+[C 阶段验收单](docs/PHASE_C.md) · [Click 三种输入回放](http://127.0.0.1:8765/report/c-greet/atlas.html) · [真实测试回放](http://127.0.0.1:8765/report/appdirs/atlas.html)
 
 [B 阶段验收单与实测记录](docs/PHASE_B.md) · [固定版 Click](http://127.0.0.1:8765/report/b-click/atlas.html) · [亲自体验补选](http://127.0.0.1:8765/report/b-first/atlas.html)
 
@@ -9,6 +11,8 @@
 [V0.5 实施计划与分阶段验收](docs/IMPLEMENTATION_PLAN.md) · 四个阶段的开发任务、用户验收步骤和 12 项验收用例。每阶段经用户确认通过后再继续。
 
 ## 快速开始
+
+先打开上方的三种输入回放。选择 greet、greet --help 或关闭自动帮助的场景，对比命令输出、退出码和业务函数进入次数。可播放、暂停、前后步进、拖动进度条、跳到关键行，或从结果倒查。点击「返回上次位置」恢复原场景。新机器按下方步骤配置执行器并运行 `verify_c.py`。
 
 在上方固定版 Click 中输入“为什么加上帮助选项就提前退出”，点第一个帮助候选。左侧按阅读顺序列出测试输入、参数解析、回调登记和关键判断。展开中间引用可查测试断言，展开实际调用链可查父调用。点击结果可定位源码，点击下方测试记录可核对对应事件。新机器需先生成样例。
 
@@ -50,11 +54,15 @@ $env:CODEATLAS_INTEGRATION='1'
 .venv\Scripts\python verify_a.py
 .venv\Scripts\python verify_b.py
 .venv\Scripts\python verify_b.py --fresh
+.\.venv\Scripts\python verify_c.py
+node --test test_playback.js
 ~~~
 
 远程导入从 GitHub ZIP 校验实际提交，--revision 可固定 40 位 SHA，--static 可关闭执行。本地目录以纳入快照的文件路径与内容计算版本。命令行会覆盖同一输出目录中的 atlas.html 和 atlas.json，请为不同版本指定不同目录。报告内含源码，应按项目权限保管。verify_a.py 重新生成固定验收样例，会更新同名样例及 reports/evidence.json，不更改网页导入的独立报告。
 
 本地演示中 checkout 对 price 有两处调用。第二次命中缓存，实际只进入 price 一次。verify_b.py 生成固定 Click 和三个本地样例，加 --fresh 会额外准备一份只含首批运行的独立 Click 报告。重建会替换同名样例，详见[复现步骤](docs/PHASE_B.md#环境与复现)。
+
+verify_c.py 在固定版 Click 的临时副本中加入三个受控测试，独立生成 reports/web/c-greet 和 reports/phase-c-evidence.json。三种输入的报告可单独导出 atlas.html 离线阅读。Node 仅用于回放逻辑的开发测试。
 
 ## 如何读结果
 
@@ -70,4 +78,4 @@ $env:CODEATLAS_INTEGRATION='1'
 
 Windows Python 3.12.4 实测 pallets/click 提交 b2e30a175449cfda909ee4fbf4a29a6a071cad53 得到 63 个 Python 文件、1670 个函数节点、6132 个调用点、536 处静态匹配的函数体调用。该统计仅用于复现。
 
-A 阶段于 2026-12-23 通过用户验收，B 阶段于 2026-12-24 通过用户复验。交互回放和模型问答分别安排在 C、D 阶段。
+A 阶段于 2026-12-23 通过用户验收，B 阶段于 2026-12-24 通过用户复验。C 阶段交互回放自测完成，待用户验收。模型问答留给 D 阶段。
