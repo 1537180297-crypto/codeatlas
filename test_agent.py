@@ -314,6 +314,18 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn('facts', result)
         self.assertTrue(result['candidates'][0]['recommended'])
 
+    def test_dense_valid_citations_not_dropped(self):
+        self.g['runs'] = [dict(snapshot_id='v', run_id='r', scenario_id='x', status='passed')]
+        self.g['events'] = [dict(run_id='r', scenario_id='x', file='save.py', line=1,
+                                 seq=i, event='line') for i in range(1, 26)]
+        refs = ['S1:L1'] + [f'A#{i}' for i in range(1, 25)]
+        self.complete.return_value = dict(steps=[dict(kind='fact', text='多事件汇总', refs=refs)], unknowns=[])
+        result = self.ask(self.start(runs=['r']))
+        self.assertEqual(len(result['steps']), 1)
+        self.assertEqual(len(result['steps'][0]['refs']), 25)
+        self.assertFalse(result['unknowns'])
+        self.assertEqual(self.complete.call_count, 1)
+
     def test_limits_and_isolation(self):
         for fields in [dict(feature_ids=['foreign']), dict(runs=['a']*4), dict(mode='command'),
                        dict(selection=dict(file='../save.py', start=1, end=2)), dict(snapshot_id='old')]:

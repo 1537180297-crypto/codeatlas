@@ -205,7 +205,17 @@ class EvidenceTests(unittest.TestCase):
         response = connection.return_value.getresponse.return_value
         response.status = 200
         answer = dict(facts=[dict(text='测试', refs=['A#1'])])
-        response.read.return_value = json.dumps(dict(choices=[dict(message=dict(content=json.dumps(answer)))]))
+        encoded = json.dumps(answer)
+        response.read.return_value = json.dumps(dict(choices=[dict(message=dict(content=encoded))]))
+        stream_lines = [
+            b': keep-alive\n',
+            ('data: ' + json.dumps({'choices': [{'delta': {'reasoning_content': '思考过程不应混入正文'}}]}) + '\n').encode(),
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': encoded[:12]}}]}) + '\n').encode(),
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': encoded[12:]}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+            b'',
+        ]
+        response.readline.side_effect = stream_lines
         contexts = []
         for profile, model in [('openkodo', 'glm-5.3'), ('deepseek', 'deepseek-v4-flash')]:
             data = self.question(profile=profile)
@@ -224,12 +234,15 @@ class EvidenceTests(unittest.TestCase):
                 connection.assert_called_with('api.openkodo.ai', timeout=120)
                 self.assertEqual(path, '/v1/chat/completions')
                 self.assertEqual(body['max_tokens'], 4000)
+                self.assertEqual(body['reasoning_effort'], 'low')
+                self.assertIs(body['stream'], True)
                 self.assertNotIn('enable_thinking', body)
                 self.assertNotIn('thinking', body)
             else:
                 connection.assert_called_with('api.deepseek.com', timeout=35)
                 self.assertEqual(body['max_tokens'], 1400)
                 self.assertEqual(body['thinking'], {'type': 'disabled'})
+                self.assertNotIn('stream', body)
             contexts.append(body['messages'])
         self.assertEqual(contexts[0], contexts[1])
         self.assertEqual(self.graph, before)
@@ -244,10 +257,22 @@ class EvidenceTests(unittest.TestCase):
             reader.complete('openkodo', '{}')
         self.assertNotIn('test-secret', str(error.exception))
         response.status = 200
-        response.read.return_value = b'not json'
-        with self.assertRaisesRegex(RuntimeError, 'JSON'):
+        response.readline.side_effect = [b'data: not json\n', b'']
+        with self.assertRaisesRegex(reader.FormatError, 'JSON'):
             reader.complete('openkodo', '{}')
-        self.assertEqual(connection.return_value.request.call_count, 2)
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"a":1'}, 'finish_reason': 'length'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '长度上限'):
+            reader.complete('openkodo', '{}')
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'error': {'message': 'rate_limit'}}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(RuntimeError, '流式响应返回错误'):
+            reader.complete('openkodo', '{}')
+        self.assertEqual(connection.return_value.request.call_count, 4)
         with patch.dict(os.environ, OPENKODO_API_KEY=''):
             with self.assertRaisesRegex(ValueError, 'OPENKODO_API_KEY'):
                 reader.complete('openkodo', '{}')

@@ -611,19 +611,24 @@
             "status": "complete",
             "calls": [
               {
-                "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
+                "instruction_sha256": "35b9062755100afd728d86dcef3582cd2930d18af71786d7f298dbefa33b88b4",
                 "output": {
                   "steps": [
                     {
                       "kind": "fact",
-                      "text": "默认运行未传参数：Command.main 在 S8:L1489 调用 make_context，并最终在 S8:L1490 进入命令调用路径；测试断言退出码为 0、业务函数被调用 1 次、输出为 OK。",
+                      "text": "默认运行未传 --help：A 进入 Command.main 和 Context 初始化；帮助选项虽被创建，但 show_help 的条件值为假，只返回不退出；随后 Command.main 继续到 invoke，实际调用 greet，写入 calls 并输出 OK。",
                       "refs": [
-                        "A#226",
                         "A#227",
+                        "A#337",
+                        "A#773",
+                        "A#774",
+                        "A#775",
                         "A#826",
-                        "A#1099",
-                        "A#1100",
-                        "A#1101",
+                        "A#849",
+                        "A#850",
+                        "S1:L562",
+                        "S8:L1489",
+                        "S8:L1490",
                         "S3:L13",
                         "S3:L14",
                         "S3:L15",
@@ -632,24 +637,20 @@
                     },
                     {
                       "kind": "fact",
-                      "text": "默认运行中 show_help 回调只执行到 L562 的条件判断，随后返回，因此没有打印帮助或退出；之后业务函数 greet 被调用，执行 calls.append(1) 和 click.echo(\"OK\")。",
+                      "text": "默认帮助选项名为 ['--help']，且 add_help_option=True 时才创建帮助选项并注册 show_help；因此传入 --help 时会被解析为帮助选项。",
                       "refs": [
-                        "A#773",
-                        "A#774",
-                        "A#775",
-                        "A#849",
-                        "A#850",
-                        "A#851",
-                        "A#967",
-                        "S1:L562",
-                        "A#850",
-                        "S3:L10",
-                        "S3:L11"
+                        "A#262",
+                        "B#262",
+                        "S2:L452",
+                        "S6:L1159",
+                        "S6:L1161",
+                        "S9:L573",
+                        "S7:L369"
                       ]
                     },
                     {
                       "kind": "fact",
-                      "text": "传入 --help 时，帮助选项被匹配并由默认帮助回调处理：show_help 进入后执行 echo 和 ctx.exit，ctx.exit 触发退出并中断后续执行；测试断言退出码为 0、业务函数未被调用、输出包含完整的 help 页面。",
+                      "text": "在默认帮助运行的 B 中，--help 被长选项匹配；show_help 被调用且 value 为真，执行 echo 帮助文本后调用 ctx.exit()。raise/unwind 出现在 show_help 内并被 Command.main 处理，因此未调用 greet。断言确认退出码为 0、calls 长度 0，输出为帮助文本。",
                       "refs": [
                         "B#579",
                         "B#580",
@@ -658,44 +659,32 @@
                         "B#735",
                         "B#1485",
                         "B#1502",
+                        "B#1503",
+                        "B#1554",
+                        "B#1555",
+                        "S1:L562",
+                        "S1:L563",
+                        "S1:L564",
+                        "S7:L369",
                         "S4:L27",
                         "S4:L28",
                         "S4:L29",
-                        "S4:L30",
-                        "S1:L562",
-                        "S1:L563",
-                        "S1:L564"
+                        "S4:L30"
                       ]
                     },
                     {
                       "kind": "fact",
-                      "text": "默认情况下 help_option_names 被设为 [\"--help\"]，帮助选项回调由 help_option 的 setdefault 绑定到 show_help；因此 --help 能匹配到已注册的选项并走帮助路径。",
+                      "text": "关闭自动帮助的 C 中 add_help_option=False：get_help_option 在条件处直接返回 None，没有注册 show_help；随后 --help 进入 _OptionParser._match_long_opt，因不是已注册长选项而抛出 NoSuchOption。Command.main 处理该错误，断言确认退出码为 2、greet 未调用且输出包含 No such option '--help'。",
                       "refs": [
-                        "B#260",
-                        "B#261",
-                        "B#262",
-                        "B#263",
-                        "B#336",
-                        "B#337",
-                        "S2:L448",
-                        "S2:L452",
-                        "S2:L455",
-                        "S9:L572",
-                        "S9:L573",
-                        "S1:L560"
-                      ]
-                    },
-                    {
-                      "kind": "fact",
-                      "text": "关闭自动帮助后，get_help_option 因 not self.add_help_option 直接返回 None，未注册默认帮助选项；因此 --help 在长选项匹配时找不到，抛出 NoSuchOption，测试断言退出码为 2、业务函数未被调用、输出包含 No such option '--help' 的错误。",
-                      "refs": [
-                        "C#320",
                         "C#326",
                         "C#327",
                         "C#328",
                         "C#373",
                         "C#374",
                         "C#404",
+                        "C#405",
+                        "C#451",
+                        "C#452",
                         "S6:L1161",
                         "S6:L1162",
                         "S7:L366",
@@ -709,47 +698,313 @@
                     },
                     {
                       "kind": "fact",
-                      "text": "三次运行的测试结果均通过；默认运行的 exit_code 为服务 0，帮助运行的 exit_code 也为 0，关闭自动帮助运行的 exit_code 为 2，与各测试断言相符。",
+                      "text": "三次运行的测试进程 exit_code 均为 0；退出码 0 是测试进程本身的结果，而不是被调用程序的结果。程序结果分别由测试断言给出：A 的 invoke 结果为 0 且业务执行，B 为 0 且仅显示帮助，C 为 2 且报未知选项。",
                       "refs": [
                         "A#1099",
-                        "A#1100",
-                        "A#1101",
-                        "B#1632",
-                        "B#1633",
-                        "B#1634",
-                        "C#899",
-                        "C#900",
-                        "C#901",
                         "S3:L14",
+                        "B#1632",
                         "S4:L28",
+                        "C#899",
                         "S5:L42"
                       ]
                     }
                   ],
                   "unknowns": []
                 },
-                "seconds": 5.61,
-                "valid_refs": 74,
+                "seconds": 3.34,
+                "valid_refs": 64,
                 "invalid_refs": 0
               }
-            ]
+            ],
+            "options": {
+              "max_tokens": 4000,
+              "thinking": {
+                "type": "disabled"
+              }
+            }
           },
           "glm-5.3": {
-            "status": "failed",
+            "status": "complete",
             "calls": [
               {
-                "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
-                "error": "模型服务返回 HTTP 503 · model_unavailable，服务暂时不可用",
-                "seconds": 97.44
-              },
-              {
-                "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
-                "error": "模型服务返回 HTTP 503 · model_unavailable，服务暂时不可用",
-                "seconds": 97.78
+                "instruction_sha256": "35b9062755100afd728d86dcef3582cd2930d18af71786d7f298dbefa33b88b4",
+                "output": {
+                  "steps": [
+                    {
+                      "kind": "fact",
+                      "text": "三次运行都以 Command.main 为入口：make_context 创建上下文时，因 parent 为 None，help_option_names 取默认值 [\"--help\"] 并保存到 ctx（S2:L448-455），三次运行中该段均被执行（A#260-263、B#260-263、C#260-263）。",
+                      "refs": [
+                        "S8:L1489",
+                        "S2:L448",
+                        "S2:L452",
+                        "S2:L455",
+                        "A#262",
+                        "B#262",
+                        "C#262"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "默认运行（A）：add_help_option=True 使 get_help_option 不走 S6:L1162 提前返回（A#326 后进入 S1 的 help_option 定义并注册 callback，A#331-337）。解析时无 --help，show_help 回调虽被调用（A#773-774），但 S1:L562 的 if 分支未执行（无 L563/L564 事件，函数直接 return），因此不打印帮助、不 exit，Command.invoke 继续执行业务函数 greet（A#849-851 调用了 calls.append 和 click.echo），测试断言 exit_code==0、len(calls)==1、输出为 'OK\\n' 全部通过（S3:L14-16，A#1099-1101）。",
+                      "refs": [
+                        "S6:L1161",
+                        "S9:L573",
+                        "S1:L562",
+                        "S3:L14",
+                        "S3:L15",
+                        "S3:L16",
+                        "A#326",
+                        "A#336",
+                        "A#337",
+                        "A#773",
+                        "A#774",
+                        "A#849",
+                        "A#850",
+                        "A#851",
+                        "A#1099",
+                        "A#1100",
+                        "A#1101"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "传 --help 的运行（B）：--help 能在解析器长选项表中匹配到（B#579-580，S7:L369），说明该选项已被注册；随后 show_help 回调被调用且分支条件成立，先执行 echo(ctx.get_help())（B#735，S1:L563），再执行 ctx.exit()（B#1485，S1:L564），后者以 raise 方式退出（B#1502），异常在 Command.main 的 S8:L1489 被处理（B#1554-1555），因此后续 Command.invoke 不会调用 greet（B 中无 greet 的 call 事件）。测试断言 exit_code==0、len(calls)==0、输出为帮助文本（S4:L28-30，B#1632-1634）。",
+                      "refs": [
+                        "S7:L369",
+                        "S1:L562",
+                        "S1:L563",
+                        "S1:L564",
+                        "S8:L1489",
+                        "S4:L28",
+                        "S4:L29",
+                        "S4:L30",
+                        "B#579",
+                        "B#580",
+                        "B#734",
+                        "B#735",
+                        "B#1485",
+                        "B#1502",
+                        "B#1554",
+                        "B#1555",
+                        "B#1632",
+                        "B#1633",
+                        "B#1634"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "关闭自动帮助后（C）：命令以 add_help_option=False 创建（S5:L36），get_help_option 在 S6:L1161 条件 not self.add_help_option 成立时直接 return None（C#327-328），--help 未注册进解析器，匹配长选项时 opt not in self._long_opt 成立，抛出 NoSuchOption（S7:L366-367，C#373-374、C#404），异常同样在 Command.main 的 S8:L1489 被处理（C#451-452）。",
+                      "refs": [
+                        "S5:L36",
+                        "S6:L1161",
+                        "S6:L1162",
+                        "S7:L366",
+                        "S7:L367",
+                        "S8:L1489",
+                        "C#327",
+                        "C#328",
+                        "C#373",
+                        "C#374",
+                        "C#404",
+                        "C#451",
+                        "C#452"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "关闭自动帮助的结果（C 续）：由于 --help 在解析阶段报错退出，业务函数 greet 从未被调用（C 中无 greet 的 call 事件，后续 S6:L1162 的多次 return 均来自错误展示等路径），测试断言 exit_code==2、len(calls)==0、输出包含 \"Error: No such option '--help'.\"（S5:L42-44，C#899-901）。",
+                      "refs": [
+                        "S5:L42",
+                        "S5:L43",
+                        "S5:L44",
+                        "C#529",
+                        "C#530",
+                        "C#899",
+                        "C#900",
+                        "C#901"
+                      ]
+                    },
+                    {
+                      "kind": "fact",
+                      "text": "三个场景的差异根源：show_help 回调的行为取决于 value 与 ctx.resilient_parsing（S1:L562）——默认运行 value 为假故正常进入业务函数；--help 运行 value 为真故打印帮助并 ctx.exit() 提前退出；而 add_help_option=False 时帮助选项根本不存在，--help 变成未知选项在解析层（S7:L367）报错，三条路径分别由 S3、S4、S5 的断言验证（三次运行 exit_code 均为 0 的测试进程退出码，与程序结果由断言区分）。",
+                      "refs": [
+                        "S1:L562",
+                        "S1:L563",
+                        "S1:L564",
+                        "S6:L1161",
+                        "S7:L367",
+                        "S3:L14",
+                        "S4:L28",
+                        "S5:L42"
+                      ]
+                    }
+                  ],
+                  "unknowns": [
+                    "运行 A 中 show_help 的 value 参数值本身未被记录为事件，'分支未执行'由无 L563/L564 事件及 return 事件推断，未直接观测到 value=False。",
+                    "CliRunner().invoke 如何将 ctx.exit() 与 NoSuchOption 转换为 exit_code 0 与 2 的内部细节（S8:L1488-1490 之外的异常处理代码）不在提供的源码片段中。"
+                  ]
+                },
+                "seconds": 31.25,
+                "valid_refs": 72,
+                "invalid_refs": 0
               }
-            ]
+            ],
+            "options": {
+              "max_tokens": 4000,
+              "reasoning_effort": "low",
+              "stream": true
+            }
           }
-        }
+        },
+        "prior_models": {
+          "commit": "d6fe33958971bc3ff51d0e10ef46f7bfef4f002f",
+          "note": "调整 reasoning_effort=low 与 SSE 流式读取前的历史记录（保留 GLM-5.3 两次 503 失败对照）",
+          "models": {
+            "deepseek-v4-flash": {
+              "status": "complete",
+              "calls": [
+                {
+                  "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
+                  "output": {
+                    "steps": [
+                      {
+                        "kind": "fact",
+                        "text": "默认运行未传参数：Command.main 在 S8:L1489 调用 make_context，并最终在 S8:L1490 进入命令调用路径；测试断言退出码为 0、业务函数被调用 1 次、输出为 OK。",
+                        "refs": [
+                          "A#226",
+                          "A#227",
+                          "A#826",
+                          "A#1099",
+                          "A#1100",
+                          "A#1101",
+                          "S3:L13",
+                          "S3:L14",
+                          "S3:L15",
+                          "S3:L16"
+                        ]
+                      },
+                      {
+                        "kind": "fact",
+                        "text": "默认运行中 show_help 回调只执行到 L562 的条件判断，随后返回，因此没有打印帮助或退出；之后业务函数 greet 被调用，执行 calls.append(1) 和 click.echo(\"OK\")。",
+                        "refs": [
+                          "A#773",
+                          "A#774",
+                          "A#775",
+                          "A#849",
+                          "A#850",
+                          "A#851",
+                          "A#967",
+                          "S1:L562",
+                          "A#850",
+                          "S3:L10",
+                          "S3:L11"
+                        ]
+                      },
+                      {
+                        "kind": "fact",
+                        "text": "传入 --help 时，帮助选项被匹配并由默认帮助回调处理：show_help 进入后执行 echo 和 ctx.exit，ctx.exit 触发退出并中断后续执行；测试断言退出码为 0、业务函数未被调用、输出包含完整的 help 页面。",
+                        "refs": [
+                          "B#579",
+                          "B#580",
+                          "B#733",
+                          "B#734",
+                          "B#735",
+                          "B#1485",
+                          "B#1502",
+                          "S4:L27",
+                          "S4:L28",
+                          "S4:L29",
+                          "S4:L30",
+                          "S1:L562",
+                          "S1:L563",
+                          "S1:L564"
+                        ]
+                      },
+                      {
+                        "kind": "fact",
+                        "text": "默认情况下 help_option_names 被设为 [\"--help\"]，帮助选项回调由 help_option 的 setdefault 绑定到 show_help；因此 --help 能匹配到已注册的选项并走帮助路径。",
+                        "refs": [
+                          "B#260",
+                          "B#261",
+                          "B#262",
+                          "B#263",
+                          "B#336",
+                          "B#337",
+                          "S2:L448",
+                          "S2:L452",
+                          "S2:L455",
+                          "S9:L572",
+                          "S9:L573",
+                          "S1:L560"
+                        ]
+                      },
+                      {
+                        "kind": "fact",
+                        "text": "关闭自动帮助后，get_help_option 因 not self.add_help_option 直接返回 None，未注册默认帮助选项；因此 --help 在长选项匹配时找不到，抛出 NoSuchOption，测试断言退出码为 2、业务函数未被调用、输出包含 No such option '--help' 的错误。",
+                        "refs": [
+                          "C#320",
+                          "C#326",
+                          "C#327",
+                          "C#328",
+                          "C#373",
+                          "C#374",
+                          "C#404",
+                          "S6:L1161",
+                          "S6:L1162",
+                          "S7:L366",
+                          "S7:L367",
+                          "S5:L36",
+                          "S5:L41",
+                          "S5:L42",
+                          "S5:L43",
+                          "S5:L44"
+                        ]
+                      },
+                      {
+                        "kind": "fact",
+                        "text": "三次运行的测试结果均通过；默认运行的 exit_code 为服务 0，帮助运行的 exit_code 也为 0，关闭自动帮助运行的 exit_code 为 2，与各测试断言相符。",
+                        "refs": [
+                          "A#1099",
+                          "A#1100",
+                          "A#1101",
+                          "B#1632",
+                          "B#1633",
+                          "B#1634",
+                          "C#899",
+                          "C#900",
+                          "C#901",
+                          "S3:L14",
+                          "S4:L28",
+                          "S5:L42"
+                        ]
+                      }
+                    ],
+                    "unknowns": []
+                  },
+                  "seconds": 5.61,
+                  "valid_refs": 74,
+                  "invalid_refs": 0
+                }
+              ]
+            },
+            "glm-5.3": {
+              "status": "failed",
+              "calls": [
+                {
+                  "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
+                  "error": "模型服务返回 HTTP 503 · model_unavailable，服务暂时不可用",
+                  "seconds": 97.44
+                },
+                {
+                  "instruction_sha256": "ca9cb5d9d1b0a99648c0b49b11304885f384d5e2f0fb6f1c9d9ba6289a364fd0",
+                  "error": "模型服务返回 HTTP 503 · model_unavailable，服务暂时不可用",
+                  "seconds": 97.78
+                }
+              ]
+            }
+          }
+        },
+        "rerun_note": "基于 151ce81 + reasoning_effort=low + SSE 流式读取 + 单条引用上限放宽至 64 后，两模型使用相同 input_sha256 与 instruction_sha256 单次完成。"
       },
       "compare": {
         "input": {

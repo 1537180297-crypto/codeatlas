@@ -2,6 +2,23 @@
 
 2026-12-24，开发分支 `feature/phase-d-agent`，基于 `c5b52cf`。本页记录开发自测，用户尚未验收。
 
+<a id="round2-dual-rerun"></a>
+
+## 第二轮 · 三场景双模型同题复验（2026-12-24）
+
+在 `151ce81` 基础上，针对 `openkodo`（`glm-5.3`）此前在 12 KB 三场景题上两次耗时 >97 秒触发网关 HTTP 503 的问题，在 [reader.py](../reader.py) 做了两项改动：① 为 `openkodo` 参数加入 `'reasoning_effort': 'low'`（压缩思考耗时，也与 DeepSeek 关闭思考的配置更对等）；② 加入有界 SSE 增量流读取（`'stream': True`，仅拼接 `delta.content`，忽略 `delta.reasoning_content`），防止长思考期间被网关按空闲连接掐断。
+
+首次重跑 `glm-5.3` 时（24.97 秒返回 6 步、90 条全部有效引用），顺带暴露出单条结论引用上限硬设为 `<= 20` 导致含 21 条有效引用的步骤被误删并触发多余重查的边界缺陷；随后将 `verify_answer()` 与 `checked_items()` 的单条引用上限放宽至 `<= 64` 并补充回归测试，重跑一次 `glm-5.3` 验证单次完成。
+
+两模型均使用 `c-greet` 同一快照、同一份 12,004 字符输入（`input_sha256: b82fa35b8acba496...`）与同一份系统指令（`instruction_sha256: 35b9062755100afd...`），完整原始输出保留在 [phase-d-evidence.json](phase-d-evidence.json) 的 `round2.cases.explain.models`（此前两次 503 记录完整保留在 `prior_models` 供失败/修复对照）。
+
+| 模型与配置 | 请求次数与耗时 | 校验结果 | 人工核对要点 |
+| --- | --- | --- | --- |
+| `deepseek-v4-flash`（`thinking: disabled`） | 1 次，3.34 秒 | `complete`，5 个步骤，64 条去重引用全部有效（0 无效），`unknowns` 0 条 | 完整覆盖默认进入 `greet`（A#773–775、A#849–850）、帮助提前退出（B#733–735、B#1485/1502/1503/1554–1555）与关闭帮助报 `NoSuchOption`（C#326–328、C#373–374/404–405/451–452）；明确区分三次测试进程 `exit_code=0` 与命令退出码 `0 / 0 / 2`。人工核对瑕疵：直接把 `value 为假 / 为真` 写入 `fact`，未在 `unknowns` 注明参数值未直接记录。 |
+| `glm-5.3`（`reasoning_effort: low`, `stream: true`） | 1 次，31.25 秒 | `complete`，6 个步骤，72 条去重引用全部有效（0 无效），`unknowns` 2 条 | 完整覆盖三条路径、两个关键条件（`S1:L562` 与 `S6:L1161`）、`NoSuchOption`（`S7:L367`）及三份断言，并区分测试进程 `exit_code=0` 与程序退出码；主动在 `unknowns` 指出两项真实边界：① `value` 参数值未被事件直接记录，分支未执行系由无 L563/L564 与 `return` 推断；② `CliRunner().invoke` 将异常转为退出码 `0 / 2` 的内部代码未在当前片段中。人工核对瑕疵：第 6 步总结句仍顺带把 `value 为假/为真` 写在 `fact` 中，与第 1 条 `unknowns` 略显冲突。 |
+
+**结论与剩余范围**　至此，用例 03、05、11 均已具备同输入、同指令的双模型在线成功对照（含静态候选题与三场景运行题）及失败降级记录；本机 Python 101 项测试（92 通过、9 项沙箱/POSIX 跳过，含 `test_replay_online_evidence` 自动校验新旧回放）与 Node 18 项测试全部通过。D3（收起讲解与先预测再揭晓）与 D4（同学对照试用）尚未开始，阶段 D 仍待用户最终验收。
+
 <a id="round2-fixes"></a>
 
 ## 第二轮缺陷复验 · 2026-12-24
