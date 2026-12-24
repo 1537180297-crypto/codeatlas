@@ -29,6 +29,32 @@ def publish(key, graph):
     temp.replace(out/'summary.json')
 
 
+def finish_interrupted(key):
+    """从已落盘的版本恢复，避免把执行中途写入的半条记录当成结果。"""
+    page = STORE/key/'atlas.json'
+    if not page.is_file():
+        return
+    graph = json.loads(page.read_bytes())
+    if graph.pop('pending', False):
+        graph['warnings'].append('导入中断，未收到完整测试结果。已保留静态快照，可重新导入。')
+        graph['execution_enabled'] = False
+    # 终态 JSON 可能已写入，但导出 HTML 或更新摘要时失败。
+    publish(key, graph)
+
+
+def recover_pending():
+    # 成功绑定端口后、接收请求前执行，此时没有进行中的导入。
+    for folder in STORE.glob('*/'):
+        if not (folder/'atlas.json').is_file():
+            continue
+        summary = folder/'summary.json'
+        try:
+            if not summary.exists() or json.loads(summary.read_bytes())['status'] == 'pending':
+                finish_interrupted(folder.name)
+        except (OSError, ValueError, KeyError) as exc:
+            print('无法恢复报告', folder.name, exc, flush=True)
+
+
 class Handler(BaseHTTPRequestHandler):
     def send(self, body, kind='application/json', status=200):
         if not isinstance(body, bytes):
@@ -92,8 +118,12 @@ class Handler(BaseHTTPRequestHandler):
             def ready(g):
                 publish(key, dict(g, pending=True))
 
-            graph = analyze(source, on_snapshot=ready)
-            publish(key, graph)
+            try:
+                graph = analyze(source, on_snapshot=ready)
+                publish(key, graph)
+            except (ValueError, OSError):
+                finish_interrupted(key)
+                raise
             self.send({'key': key})
         except (ValueError, OSError) as exc:
             self.send({'error': str(exc)}, status=400)
@@ -103,6 +133,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     with ThreadingHTTPServer(('127.0.0.1', 8765), Handler) as server:
+        recover_pending()
         print('http://' + ADDRESS, flush=True)
         import sys
         if '--open' in sys.argv:

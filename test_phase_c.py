@@ -1,4 +1,6 @@
 import json
+from http.client import HTTPConnection
+from threading import Thread
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,6 +14,45 @@ from selection import candidates
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_failed_import_leaves_readable_static_report(self):
+        def interrupted(source, on_snapshot):
+            graph = sample({'a.py': 'def work(): pass'}, 'crash')
+            on_snapshot(graph)
+            graph['runs'].append({'status': 'partial'})
+            raise OSError('simulated failure')
+
+        with TemporaryDirectory() as tmp, patch.object(serve, 'STORE', Path(tmp)), \
+                patch.object(serve, 'analyze', side_effect=interrupted), \
+                serve.ThreadingHTTPServer(('127.0.0.1', 0), serve.Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=5)
+            try:
+                headers = {'Host': serve.ADDRESS, 'Origin': 'http://'+serve.ADDRESS,
+                           'Content-Type': 'application/json'}
+                conn.request('POST', '/import', json.dumps('https://github.com/benjaminp/six'), headers)
+                self.assertEqual(conn.getresponse().status, 400)
+                conn.request('GET', '/history', headers=headers)
+                row, = json.loads(conn.getresponse().read())
+                self.assertEqual(row['status'], 'static')
+                saved = json.loads((Path(tmp)/row['key']/'atlas.json').read_bytes())
+                self.assertNotIn('pending', saved)
+                self.assertEqual(saved['runs'], [])
+                self.assertIn('导入中断', saved['warnings'][-1])
+            finally:
+                conn.close()
+                server.shutdown()
+                thread.join()
+
+    def test_restart_recovers_pending(self):
+        with TemporaryDirectory() as tmp, patch.object(serve, 'STORE', Path(tmp)):
+            graph = sample({'a.py': 'def work(): pass'}, 'restart')
+            serve.publish('demo', dict(graph, pending=True))
+            serve.recover_pending()
+            folder = Path(tmp)/'demo'
+            self.assertEqual(json.loads((folder/'summary.json').read_bytes())['status'], 'static')
+            self.assertNotIn('pending', json.loads((folder/'atlas.json').read_bytes()))
+
     def test_controlled_tests_have_distinct_inputs_and_assertions(self):
         text = fixture()
         graph = sample({TEST: text}, 'greet')

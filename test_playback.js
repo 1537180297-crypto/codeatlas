@@ -1,6 +1,36 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {runEvents,instances,routeSteps}=require('./playback.js');
+const {runEvents,matchEvent,instances,routeSteps}=require('./playback.js');
+
+test('实例之外的目标仍属于本次运行，其他场景不能代替它',()=>{
+  const r={snapshot_id:'v',run_id:'r',scenario_id:'a'};
+  const ref={file:'appdirs.py',line:408,node:'test'};
+  const target={...r,...ref,event:'line',seq:8,frame_id:1,parent_frame_id:null};
+  const events=rows.map(e=>({...e,...r}));
+  events.at(-1).seq=9;
+  events.splice(-1,0,target);
+  const g={snapshot_id:'v',runs:[r],events:[{...target,scenario_id:'b'},...events]};
+  const instance=instances(runEvents(g,r))[0];
+  assert.ok(instance.end<events.indexOf(target));
+  assert.equal(matchEvent(g,r,ref),target);
+});
+
+test('可信本地进入事件可按节点补全文件，不能充当行事件或覆盖已记录文件',()=>{
+  const ref={file:'main.py',line:1,node:'main'};
+  const event={node:'main',event:'call',line:1};
+  const g={runs:[],events:[event]};
+  assert.equal(matchEvent(g,null,ref,ref,true),event);
+  assert.equal(matchEvent(g,null,ref,ref,false),undefined);
+  event.file='other.py';
+  assert.equal(matchEvent(g,null,ref,ref,true),undefined);
+});
+
+test('没有关键判断的九步路线折叠为七步，保留最后一步',()=>{
+  const steps=Array.from({length:9},(_,i)=>({role:'结果候选',i}));
+  const {visible,extra}=routeSteps(steps,false,false);
+  assert.deepEqual(visible.map(s=>s.i),[0,1,2,3,4,5,8]);
+  assert.deepEqual(extra,steps.slice(6,8));
+});
 
 test('同一个事件序号不能跨版本、运行或场景配对',()=>{
   const r={run_id:'run',snapshot_id:'v2',scenario_id:'a'};

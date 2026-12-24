@@ -7,6 +7,13 @@ function runEvents(graph, record){
       e.run_id==null && e.scenario_id==null));
 }
 
+// 命中判断只接受完整报告和运行标识，不能传入播放器的实例切片。
+function matchEvent(graph,record,ref,node,symbol){
+  return ref?.node && runEvents(graph,record).find(e=>e.node===ref.node &&
+    (e.file??node?.file)===ref.file && (ref.seq==null || e.seq===ref.seq) &&
+    (symbol ? e.event==='call' : e.line===ref.line && e.event==='line'));
+}
+
 function instances(rows){
   // 只拆分有明确首尾、嵌套关系连续的同步调用。父帧缺失、协程挂起时保留整段。
   const stack=[], groups=new Map();
@@ -35,7 +42,7 @@ function routeSteps(steps, expanded, reversed){
   let main=steps.length>7 ? steps.filter(s=>!minor.includes(s.role)) : steps;
   if(!main.length) main=steps;
   if(main.length>7){
-    const keep = new Set([main[0],main.at(-1),main.find(s=>s.role==='关键判断')]);
+    const keep = new Set([main[0],main.at(-1),main.find(s=>s.role==='关键判断')].filter(Boolean));
     for(const s of main) if(keep.size<7) keep.add(s);
     main=main.filter(s=>keep.has(s));
   }
@@ -43,4 +50,4 @@ function routeSteps(steps, expanded, reversed){
   return {visible:reversed ? [...visible].reverse() : visible, extra:steps.filter(s=>!main.includes(s))};
 }
 
-if(typeof module!=='undefined') module.exports={runEvents,instances,routeSteps};
+if(typeof module!=='undefined') module.exports={runEvents,matchEvent,instances,routeSteps};

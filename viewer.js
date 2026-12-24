@@ -135,7 +135,7 @@ function relationships(n,site){
     const owner = index.get(s.defining || s.caller_id) || {file:s.file,line:s.line,name:s.file};
     const el = button('links',(here?'':'上游 · ')+s.expression.slice(0,120),
       where(s)+':'+s.column+' · '+type+' · '+status+' · '+s.evidence,()=>show(owner,s.line,s));
-    el.classList.toggle('active',s.site_id===site?.site_id);
+    el.classList.toggle('active',s.site_id===(site||pin)?.site_id);
   }
   if(!g.sites){
     for(const e of g.edges){
@@ -205,8 +205,11 @@ function search(){
 }
 $('filter').oninput = search;
 
-function forRun(r){
-  return r===run ? events : runEvents(g,r);
+// 实例筛选只改变播放器的窗口，核对和调用链始终以整次运行作为依据。
+function jumpTo(e,save=true){
+  if(save) remember();
+  if(!events.includes(e) && activeRange) selectRun(g.runs.indexOf(run));
+  seek(events.indexOf(e),false);
 }
 function symbolTarget(ref){
   const n=index.get(ref?.node);
@@ -214,9 +217,7 @@ function symbolTarget(ref){
     n?.file===ref.file && n.line===ref.line;
 }
 function hit(r,ref){
-  const symbol=symbolTarget(ref);
-  return ref?.node && forRun(r).find(e=>e.node===ref.node && e.file===ref.file &&
-    (ref.seq==null || e.seq===ref.seq) && (symbol ? e.event==='call' : e.line===ref.line && e.event==='line'));
+  return matchEvent(g,r,ref,index.get(ref?.node),symbolTarget(ref));
 }
 function pause(){
   clearInterval(timer);
@@ -257,8 +258,15 @@ $('play').onclick=()=>{
   $('play').textContent='暂停';
   timer=setInterval(()=>seek(cursor+1,false),650);
 };
-$('scrub').onpointerdown=remember;
-$('scrub').oninput=()=>{pause();seek(Number($('scrub').value),false)};
+let scrubbing=false;
+$('scrub').oninput=()=>{
+  const next=Number($('scrub').value);
+  if(next===cursor) return;
+  if(!scrubbing) remember();
+  scrubbing=true;
+  seek(next,false);
+};
+$('scrub').onchange=$('scrub').onblur=()=>{scrubbing=false};
 $('keyLine').onchange=()=>{if($('keyLine').value!=='') seek(Number($('keyLine').value))};
 document.addEventListener('visibilitychange',()=>{if(document.hidden) pause()});
 
@@ -269,9 +277,11 @@ function keyLines(steps=[]){
     const e=hit(run,s);
     if(e) keys.set(e,s.role);
   }
+  // 有命中时只列路线关键行，完整记录仍可从事件列表逐条查阅。
+  const hasRoute=events.some(e=>keys.has(e));
   for(const [i,e] of events.entries()){
     const n=index.get(e.node)||e;
-    if(keys.has(e) || i===0 || i===events.length-1 || ['call','unwind','raise','handled'].includes(e.event)){
+    if(hasRoute ? keys.has(e) : i===0 || i===events.length-1 || ['call','unwind','raise','handled'].includes(e.event)){
       menu.add(new Option('#'+(e.seq??i+1)+' '+(keys.get(e)||eventName(e))+' · '+n.file+':'+e.line,i));
     }
   }
@@ -381,9 +391,9 @@ function focusRun(){
 }
 function switchRun(i,range=''){
   remember();
-  if(g.runs[i]?.example){
-    current=g.features.find(f=>f.feature_id===g.runs[i].example.feature_id);
-    tab('route');
+  const example=g.runs[i]?.example;
+  if(example && current?.feature_id!==example.feature_id){
+    current=g.features.find(f=>f.feature_id===example.feature_id);
     highlightFeature();
   }
   selectRun(i,range);
@@ -394,7 +404,7 @@ $('instance').onchange=()=>switchRun(g.runs.indexOf(run),$('instance').value);
 
 function observedChain(target){
   // 仅追随同场景中有父调用编号的真实进入事件，不能用相邻事件猜测父子关系。
-  const frames = new Map(events.filter(e=>e.event==='call' && e.frame_id).map(e=>[e.frame_id,e]));
+  const frames = new Map(runEvents(g,run).filter(e=>e.event==='call' && e.frame_id).map(e=>[e.frame_id,e]));
   const chain = [], seen = new Set();
   let frame = target && frames.get(target.frame_id);
   while(frame && !seen.has(frame.frame_id)){
@@ -406,7 +416,7 @@ function observedChain(target){
   $('chain').replaceChildren();
   for(const e of chain){
     const b=button('chain','#'+e.frame_id+' · '+e.qualname,
-      where(e)+(e.node?'':' · 定义未唯一匹配'),()=>seek(events.indexOf(e)));
+      where(e)+(e.node?'':' · 定义未唯一匹配'),()=>jumpTo(e));
     b.dataset.ref=where(e);
   }
 }
@@ -424,9 +434,9 @@ function highlightFeature(){
 }
 function routeButton(box,s,next){
   const observed=hit(run,s);
-  const badge=observed?'本次 #'+observed.seq:s.site_id?'静态引用':s.node?'推测 · 未观测':'原文 · 路径未知';
+  const badge=observed?'本次 #'+(observed.seq??events.indexOf(observed)+1):s.site_id?'静态引用':s.node?'推测 · 未观测':'原文 · 路径未知';
   const b=button(box,s.role+' · '+where(s),snippet(s),()=>{
-    if(observed) seek(events.indexOf(observed));
+    if(observed) jumpTo(observed);
     else showRef(s);
   });
   const info=document.createElement('small'), tag=document.createElement('strong');
@@ -467,12 +477,13 @@ function renderRoute(){
       }
     }
     // 分支在同一调用的实际记录中展开，不将其他调用的下一行当作本次走向。
+    const rows=runEvents(g,run);
     for(const s of steps.filter(s=>s.role==='关键判断')){
-      for(const [i,e] of events.entries()){
+      for(const [i,e] of rows.entries()){
         if(!s.node || e.node!==s.node || e.file!==s.file || e.line!==s.line || e.event!=='line' || !e.frame_id) continue;
-        const next=events.slice(i+1).find(x=>x.frame_id===e.frame_id && ['line','return','unwind','yield'].includes(x.event));
+        const next=rows.slice(i+1).find(x=>x.frame_id===e.frame_id && ['line','return','unwind','yield'].includes(x.event));
         if(next) button('steps','判断 #'+e.seq+' 后 · 同一调用 #'+e.frame_id,
-          '#'+next.seq+' '+eventName(next)+' · '+where(next),()=>seek(events.indexOf(next)));
+          '#'+next.seq+' '+eventName(next)+' · '+where(next),()=>jumpTo(next));
       }
     }
     $('relationships').open=true;
@@ -488,12 +499,12 @@ function renderRoute(){
     const observed = hit(r,f.target);
     const completeness = r.truncated?'轨迹不完整':r.checks?'未标记截断':'无采集记录';
     const match = !f.target?'缺少目标':observed?'已观测 #'+observed.seq:'本次未观测到'+goal;
-    const ambiguous = forRun(r).some(e=>!e.node);
+    const ambiguous = runEvents(g,r).some(e=>!e.node);
     button('results',runLabel(r)+' · '+labels[r.status]+' · '+match+' · '+completeness,
       [r.test_id,r.reason,ambiguous?'含未唯一定位的事件':'',r.run_id.slice(0,8)].filter(Boolean).join(' · '),()=>{
         remember();
         tab('trace');
-        selectRun(i,r===run?$('instance').value:'');
+        selectRun(i);
         if(observed) seek(events.indexOf(observed),false);
         else focusRun();
         $('player').scrollIntoView({block:'start'});
@@ -511,7 +522,7 @@ $('reverse').onclick=()=>{
 $('branches').onclick=()=>{expanded=!expanded;renderRoute()};
 function follow(s){
   const e=hit(run,s);
-  if(e) seek(events.indexOf(e),false);
+  if(e) jumpTo(e,false);
   else display(index.get(s.node)||{name:s.role,file:s.file,line:s.line},s.line,sites.get(s.site_id));
 }
 function startFeature(){
@@ -531,7 +542,7 @@ async function choose(f,fromForm=false){
   highlightFeature();
   checked = f.target ? '仅核对已有证据。离线、本地或停用隔离时不会补选。' : '缺少目标行，未补选。';
   const existing = g.runs.findIndex(r=>hit(r,f.target));
-  if(!exampleFor(run) && existing>=0 && run!==g.runs[existing]) selectRun(existing);
+  if(!exampleFor(run) && existing>=0 && (run!==g.runs[existing] || activeRange)) selectRun(existing);
   renderRoute();
   startFeature();
   const original=position;
@@ -552,7 +563,7 @@ async function choose(f,fromForm=false){
       g.events = data.events;
       const i = g.runs.findIndex(r=>hit(r,f.target));
       const same=g.runs.findIndex(r=>r.run_id===run?.run_id && r.scenario_id===run?.scenario_id);
-      const keep=(position!==original || activeRange) && same>=0;
+      const keep=position!==original && same>=0;
       const old=position, last=cursor, site=pin;
       selectRun(keep?same:i<0?g.runs.length-1:i,keep?$('instance').value:'');
       if(keep){
@@ -657,6 +668,12 @@ $('returnTo').onclick=()=>{
   window.scrollTo(0,saved.scroll);
 };
 
+function stopWaiting(message){
+  g.pending=false;
+  $('notice').textContent=message;
+  $('progress').textContent='未加载运行结果';
+  $('progress').classList.add('warn');
+}
 async function waitForRun(){
   // 导入阶段只轮询摘要。完成时再取一次同版记录，保留当前阅读位置。
   for(let i=0;i<60;i++){
@@ -665,8 +682,8 @@ async function waitForRun(){
       const rows=await (await fetch('/history')).json();
       if(rows.find(r=>r.key===location.pathname.split('/')[2])?.status==='pending') continue;
       const graph=await (await fetch('atlas.json')).json();
-      if(graph.snapshot_id!==g.snapshot_id){
-        $('notice').textContent='报告版本已变化，已阻止加载其他版本的事件。请重新打开报告。';
+      if(graph.snapshot_id!==g.snapshot_id || graph.runs.some(r=>r.snapshot_id!==g.snapshot_id)){
+        stopWaiting('报告版本已变化，已阻止加载其他版本的事件。请重新打开报告。');
         return;
       }
       if(graph.pending) continue;
@@ -674,13 +691,17 @@ async function waitForRun(){
       Object.assign(g,{pending:false,runs:graph.runs,events:graph.events,execution_enabled:graph.execution_enabled});
       $('stats').textContent=$('stats').textContent.replace(/\d+ 条事件$/,g.events.length+' 条事件');
       checked='首批记录已更新，可重新选择功能核对或补选。';
-      selectRun(0);
+      selectRun(g.runs.findIndex(r=>r.snapshot_id===g.snapshot_id));
+      if(!g.runs.length && graph.warnings.length){
+        $('notice').textContent=graph.warnings.at(-1);
+        $('progress').classList.add('warn');
+      }
       if(events.length) seek(0,false);
       if(old) display(old.n,old.line,old.site);
       return;
     }catch{ /* 暂时断开时仍能阅读静态内容 */ }
   }
-  $('progress').textContent='尚未收到运行结果，请稍后重新打开报告';
+  stopWaiting('尚未收到运行结果，请稍后重新打开报告。');
 }
 $('find').onsubmit = e=>{e.preventDefault();find(true)};
 overview();
