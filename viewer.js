@@ -11,10 +11,15 @@ let selected, opened, base = 0, current, run, events = [], checked = '';
 let view, cursor=-1, timer, position, pin, reversed=false, expanded=false, activeRange='', query='';
 const trail=[];
 const where = r => r.file + ':' + r.line;
-const snippet = r => {
-  if(!lines.has(r.file)) lines.set(r.file, g.sources[r.file].split(/\r\n?|\n/));
-  return (lines.get(r.file)[r.line-1] || '').trim().slice(0,160);
-};
+function sourceRows(file){
+  if(!lines.has(file)){
+    const rows=g.sources[file].split(/\r\n?|\n/);
+    if(rows.at(-1)==='') rows.pop();
+    lines.set(file,rows);
+  }
+  return lines.get(file);
+}
+const snippet = r => (sourceRows(r.file)[r.line-1] || '').trim().slice(0,160);
 
 function button(box, label, detail, action){
   const el = document.createElement('button');
@@ -77,7 +82,7 @@ function locate(file,line,site){
   if(opened!==file || line<=base || line>base+code.childElementCount){
     opened = files.value = file;
     code.replaceChildren();
-    const rows = g.sources[file].split(/\r\n?|\n/);
+    const rows = sourceRows(file);
     base = rows.length>10000 ? Math.max(0,line-1000) : 0;
     for(let i=base; i<Math.min(rows.length,base+10000); i++){
       const row = document.createElement('div'), num = document.createElement('span');

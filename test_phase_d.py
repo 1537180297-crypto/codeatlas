@@ -1,10 +1,15 @@
 from copy import deepcopy
+from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
 import json
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import reader
+import serve
 
 from evidence import read_evidence, valid_reference
 
@@ -52,6 +57,106 @@ class EvidenceTests(unittest.TestCase):
                     runs=['a', 'b'], question='为什么？')
         data.update(changes)
         return data
+
+    def test_context_and_sampling(self):
+        with self.assertRaises(ValueError):
+            read_evidence(self.graph, 'a.py', True, True)
+        self.graph['runs'][0].update(example=None, exit_code=0)
+        self.graph['runs'][1].update(status='not_run', reason='未发现同步测试')
+        self.graph['events'] = [dict(self.event, seq=i, frame_id=4, parent_frame_id=2,
+                                     qualname='outer.inner') for i in range(1, 1501)]
+        ctx, refs, content, _ = reader.prepare(self.graph, self.question())
+        runs = json.loads(content)['runs']
+        self.assertEqual(runs['A']['total_events'], 1500)
+        self.assertTrue(runs['A']['events_truncated'])
+        self.assertEqual(len(runs['A']['events']), 100)
+        self.assertIn('outer.inner frame=4 parent=2', runs['A']['events']['A#1'])
+        self.assertIn('A#1500', refs)
+        self.assertNotIn('A#751', refs)
+        self.assertEqual(runs['A']['exit_code'], 0)
+        self.assertEqual(runs['B']['reason'], '未发现同步测试')
+        result = reader.verify_answer({'facts': [dict(text='省略事件', refs=['A#751'])]}, ctx, refs)
+        self.assertFalse(result['facts'])
+
+    def test_partial_answer(self):
+        ctx, refs, _, _ = reader.prepare(self.graph, self.question())
+        item = dict(text='已知', refs=['L1'])
+        result = reader.verify_answer(dict(facts=[item]*13, hypotheses=None,
+            unknowns=[' ', {'text': '缺变量'}, None]), ctx, refs)
+        self.assertEqual(len(result['facts']), 12)
+        self.assertEqual(len(result['unknowns']), 2)
+        self.assertIn('缺变量', result['unknowns'])
+        self.assertIn('12', result['unknowns'][0])
+
+    @patch('reader.HTTPSConnection')
+    def test_key_and_fenced_json(self, connection):
+        for key in ('   ', 'sk-中文', 'sk-\nx', 'a b'):
+            with patch.dict(os.environ, DEEPSEEK_API_KEY=key):
+                self.assertFalse(reader.profiles()[0]['configured'])
+                with self.assertRaisesRegex(ValueError, 'DEEPSEEK_API_KEY'):
+                    reader.complete('deepseek', '{}')
+        connection.assert_not_called()
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = json.dumps({'choices': [{'message': {'content': '```json\n{}\n```'}}]})
+        with patch.dict(os.environ, DEEPSEEK_API_KEY='  test-key\n'):
+            self.assertEqual(reader.complete('deepseek', '{}'), {})
+        self.assertEqual(connection.return_value.request.call_args.args[3]['Authorization'], 'Bearer test-key')
+
+    @patch('builtins.print')
+    def test_diagnostic_codes(self, log):
+        for body, code in [({'error': {'code': 'bad-request'}}, 'bad-request'),
+                           ({'error': {'code': None, 'type': 'invalid_request_error'}}, 'invalid_request_error'),
+                           ({'code': 'InvalidParameter'}, 'InvalidParameter')]:
+            response = Mock(status=400, headers={})
+            response.read.return_value = json.dumps(dict(body, message='private', request_id='req-1'))
+            self.assertIn(code, str(reader.service_error(response)))
+            self.assertIn('req-1', log.call_args.args)
+            self.assertNotIn('private', str(log.call_args))
+
+    @patch('reader.complete')
+    def test_http_routes(self, complete):
+        with TemporaryDirectory() as tmp, patch.object(serve, 'STORE', Path(tmp)), \
+                serve.ThreadingHTTPServer(('127.0.0.1', 0), serve.Handler) as server:
+            folder = Path(tmp)/'demo'
+            folder.mkdir()
+            (folder/'atlas.json').write_text(json.dumps(self.graph), 'utf8')
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            def request(path, status, data=None, **headers):
+                conn = HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    defaults = {'Host': serve.ADDRESS, 'Origin': 'http://'+serve.ADDRESS,
+                                'Content-Type': 'application/json; charset=utf-8'}
+                    conn.request('GET' if data is None else 'POST', path,
+                                 None if data is None else json.dumps(data), defaults | headers)
+                    res = conn.getresponse()
+                    self.assertEqual(res.status, status)
+                    body = res.read()
+                    if status != 403:
+                        return json.loads(body)
+                finally:
+                    conn.close()
+            try:
+                self.assertEqual(request('/models', 200), reader.profiles())
+                request('/models', 403, Host='wrong')
+                data = self.question()
+                preview, ask = '/report/demo/preview', '/report/demo/ask'
+                for bad in [{'Host': 'wrong'}, {'Origin': 'wrong'}, {'Content-Type': 'text/plain'}]:
+                    request(ask, 403, data, **bad)
+                request(preview, 400, 'x'*16384)
+                request(ask, 400, data)
+                with serve.ASKING:
+                    request(ask, 409, data)
+                data['stamp'] = request(preview, 200, data)['stamp']
+                complete.assert_not_called()
+                complete.return_value = {'unknowns': ['缺条件']}
+                self.assertEqual(request(ask, 200, data)['unknowns'], ['缺条件'])
+                complete.side_effect = RuntimeError('离线')
+                self.assertEqual(request(ask, 502, data)['error'], '离线')
+            finally:
+                server.shutdown()
+                thread.join()
 
     @patch('reader.complete')
     def test_preview_limits_and_consent(self, complete):

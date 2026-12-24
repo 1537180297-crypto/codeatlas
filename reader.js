@@ -1,3 +1,41 @@
+function enclosingNode(nodes,ref){
+  return nodes.filter(n=>n.file===ref.file && (n.first??n.line)<=ref.line && n.end>=ref.line)
+    .sort((a,b)=>(a.end-a.line)-(b.end-b.line) || b.column-a.column)[0];
+}
+
+function defaultRun(graph,current){
+  const usable=graph.runs.filter(r=>r.snapshot_id===graph.snapshot_id && r.scenario_id &&
+    r.status!=='not_run' && (r.status==='passed' || runEvents(graph,r).length));
+  return (usable.includes(current)?current:usable[0])?.run_id||'';
+}
+
+async function readReply(response){
+  let result;
+  try{
+    result=JSON.parse(await response.text());
+  }catch{
+    throw Error('问答服务响应异常（HTTP '+response.status+'）');
+  }
+  if(!response.ok) throw Error(result?.error||'问答请求失败（HTTP '+response.status+'）');
+  return result;
+}
+
+// Range 的结束位置不属于选区。区外松开时将两端限制在可见源码节点内。
+function selectedRows(range,box){
+  if(!box.childElementCount || !range.intersectsNode(box)) return null;
+  const row=node=>(node.nodeType===1?node:node.parentElement)?.closest('#code > div');
+  const first=range.startContainer===box?box.children[range.startOffset]:
+    row(range.startContainer)||box.firstElementChild;
+  let last=range.endContainer===box?box.children[range.endOffset-1]:row(range.endContainer);
+  if(range.endContainer!==box){
+    if(!last) last=box.lastElementChild;
+    else if(range.endOffset===0 && last!==first) last=last.previousElementSibling;
+  }
+  if(!first || !last) return null;
+  const start=Number(first.firstChild.textContent), end=Number(last.firstChild.textContent);
+  return start<=end?[start,end]:null;
+}
+
 // 查看器只接受由服务端还原的定位对象。模型文字始终按纯文本显示。
 function openEvidence(ref){
   if(ref.snapshot_id!==g.snapshot_id || !Object.hasOwn(g.sources,ref.file)){
@@ -5,7 +43,9 @@ function openEvidence(ref){
     return;
   }
   if(ref.seq==null){
-    showRef(ref);
+    const node=enclosingNode(g.nodes,ref);
+    if(node) show(node,ref.line);
+    else showRef(ref);
   }else{
     const i=g.runs.findIndex(r=>r.snapshot_id===g.snapshot_id &&
       r.run_id===ref.run_id && r.scenario_id===ref.scenario_id);
@@ -80,8 +120,12 @@ async function initReader(){
   }
   function useCurrent(){
     if(!position) return;
-    const rows=g.sources[opened].split(/\r\n?|\n/);
-    const count=rows.length-(rows.at(-1)==='');
+    const count=sourceRows(opened).length;
+    if(!count){
+      selectLines('','');
+      state.textContent='当前文件为空，无可选源码行。';
+      return;
+    }
     selectLines(Math.max(1,position.line-2),Math.min(count,position.line+2));
   }
   function updateRuns(){
@@ -90,37 +134,39 @@ async function initReader(){
       el.replaceChildren(new Option(id==='runA'?'仅源码':'不对照',''));
       for(const r of g.runs){
         if(r.snapshot_id===g.snapshot_id && r.scenario_id)
-          el.add(new Option(runLabel(r)+' · '+(r.test_id||r.run_id.slice(0,8)),r.run_id));
+          el.add(new Option(runLabel(r)+' · '+(labels[r.status]||r.status)+
+            (r.truncated?' · 采集不完整':'')+' · '+(r.test_id||r.run_id.slice(0,8)),r.run_id));
       }
       el.value=prev;
       if(el.selectedIndex<0) el.selectedIndex=0;
     }
   }
   updateRuns();
-  if(run?.scenario_id) $('runA').value=run.run_id;
   new MutationObserver(updateRuns).observe($('runChoice'),{childList:true});
-  useCurrent();
   let firstOpen=true;
-  $('qa').ontoggle=()=>{
-    if(!firstOpen || !$('qa').open) return;
+  function openPanel(){
+    if(!firstOpen) return;
     firstOpen=false;
-    if(!state.textContent){
-      useCurrent();
-      if(run?.scenario_id) $('runA').value=run.run_id;
-    }
-  };
+    $('runA').value=defaultRun(g,run);
+    useCurrent();
+  }
+  $('qa').ontoggle=()=>{if($('qa').open) openPanel()};
   panel.hidden=false;
   state.textContent='';
+  if($('qa').open) openPanel();
   $('useLine').onclick=useCurrent;
   panel.oninput=clearPreview;
-  code.addEventListener('mouseup',()=>{
+  let dragging=false;
+  code.addEventListener('mousedown',e=>{dragging=e.button===0});
+  document.addEventListener('mouseup',()=>{
+    if(!dragging) return;
+    dragging=false;
     const selection=getSelection();
     if(busy || !selection.rangeCount || selection.isCollapsed) return;
-    const range=selection.getRangeAt(0);
-    const row=node=>(node.nodeType===1?node:node.parentElement)?.closest('#code > div');
-    const first=row(range.startContainer), last=row(range.endContainer);
-    if(!first || !last) return;
-    selectLines(Number(first.firstChild.textContent),Number(last.firstChild.textContent));
+    const rows=selectedRows(selection.getRangeAt(0),code);
+    if(!rows) return;
+    openPanel();
+    selectLines(...rows);
     $('qa').open=true;
     state.textContent='已选中源码，请核对范围和运行。';
   });
@@ -147,8 +193,7 @@ async function initReader(){
     try{
       const res=await fetch(send?'ask':'preview',{method:'POST',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-      const result=await res.json();
-      if(!res.ok) throw Error(result.error);
+      const result=await readReply(res);
       if(send){
         renderAnswer(data,profile.model,result);
         $('payload').hidden=true;
@@ -160,7 +205,9 @@ async function initReader(){
         state.textContent=profile.configured?'请核对下方资料，确认后发送给 '+profile.model:'此模型未配置密钥，可继续查阅预览。';
       }
     }catch(err){
-      state.textContent=err.message+'。可继续查看源码与回放。';
+      clearPreview();
+      const reason=err instanceof TypeError?'无法连接问答服务':err.message;
+      state.textContent=reason+'。'+(send?'请重新预览后再发送。':'')+'可继续查看源码与回放。';
     }finally{
       busy=false;
       controls.forEach(el=>el.disabled=false);

@@ -115,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
         check = re.fullmatch(r'/report/([a-z0-9-]{1,48})/check', self.path)
         if (self.headers.get('Host') != ADDRESS or self.headers.get('Origin') != 'http://' + ADDRESS
                 or (self.path != '/import' and not check and not qa)
-                or self.headers.get('Content-Type') != 'application/json'):
+                or self.headers.get_content_type() != 'application/json'):
             return self.send_error(403)
         if qa:
             return self.answer(qa[1], qa[2] == 'preview')

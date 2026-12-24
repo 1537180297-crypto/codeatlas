@@ -13,7 +13,8 @@ def read_evidence(graph, file, start, end, run_ids=()):
     lines = graph['sources'][file].replace('\r\n', '\n').replace('\r', '\n').split('\n')
     if lines[-1] == '':
         lines.pop()
-    if not 1 <= start <= end <= len(lines) or end - start >= 80:
+    if (type(start) is not int or type(end) is not int
+            or not 1 <= start <= end <= len(lines) or end - start >= 80):
         raise ValueError('请选择文件内连续的 1–80 行')
 
     source = [dict(line=i, text=lines[i-1].removesuffix('\r')) for i in range(start, end+1)]
@@ -27,12 +28,14 @@ def read_evidence(graph, file, start, end, run_ids=()):
         if record.get('snapshot_id') != snapshot or not scenario:
             raise ValueError('运行不属于当前快照或缺少场景编号')
         # C 阶段事件继承所属运行的快照。若事件另有标识，也必须一致。
-        events = [dict(seq=e['seq'], line=e['line'], event=e['event'])
+        fields = ('seq', 'line', 'event', 'qualname', 'frame_id', 'parent_frame_id')
+        events = [{k: e[k] for k in fields if k in e}
                   for e in graph['events']
                   if e.get('run_id') == run_id and e.get('scenario_id') == scenario
                   and e.get('snapshot_id', snapshot) == snapshot
                   and e.get('file') == file and start <= e['line'] <= end]
         runs.append(dict(run_id=run_id, scenario_id=scenario, status=record['status'],
+                         reason=record.get('reason'), exit_code=record.get('exit_code'),
                          truncated=record.get('truncated'), events=events))
     return dict(snapshot_id=snapshot, file=file, source=source, runs=runs)
 
