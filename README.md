@@ -78,4 +78,18 @@ verify_c.py 在固定版 Click 的临时副本中加入三个受控测试，独�
 
 Windows Python 3.12.4 实测 pallets/click 提交 b2e30a175449cfda909ee4fbf4a29a6a071cad53 得到 63 个 Python 文件、1670 个函数节点、6132 个调用点、536 处静态匹配的函数体调用。该统计仅用于复现。
 
-A 阶段于 2026-12-23 通过用户验收，B 阶段于 2026-12-24 通过用户复验。C 阶段于 2026-12-24 通过用户复验。模型问答留给 D 阶段。
+A 阶段于 2026-12-23 通过用户验收，B、C 阶段于 2026-12-24 通过用户复验。D 阶段已开始开发，尚未接入模型问答。
+
+### D 阶段只读查询
+
+本机已有 C 阶段受控样例 `c-greet` 时，在项目根目录用 PowerShell 对照默认运行和帮助运行。
+
+```powershell
+$report = 'reports/web/c-greet/atlas.json'
+$runs = (Get-Content -Raw -Encoding utf8 $report | ConvertFrom-Json).runs
+$defaultRun = ($runs | Where-Object test_id -Like '*::test_default').run_id
+$helpRun = ($runs | Where-Object test_id -Like '*::test_help').run_id
+python evidence.py $report src/click/decorators.py 562 564 --run $defaultRun --run $helpRun
+```
+
+省略所有 `--run` 时只读取源码。一次可选 1–80 行，查询不会重跑测试或向外发送数据。事件列表为空仅表示选区内没有匹配记录。程序可核对引用位置，结论是否符合原文仍需人工检查。
