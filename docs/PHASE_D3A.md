@@ -1,9 +1,9 @@
 # D3-A 自测与实证记录（AI 项目导览、业务功能发现与逐步源码/术语讲解）
 
 - **日期**：2026-12-25
-- **分支**：`feature/phase-d-agent`（基于提交 `03142fd` 追加第三轮定向修复）
-- **当前版本**：`d3a-v3` / `guide-v3` / `walkthrough-v3`（核心实现指纹 `c48692a264724a7da9644fc64c632763cf0abb591095a58d71016c8f6c052c2d`）
-- **状态**：已完成第二轮复审全部 15 项问题（R3-H01～H04、R3-M01～M08、R3-L01～L03）定向闭环修复、全量零费用回归、真实 Chromium 复验与干净版 `d3a-v3` 双模型实测，待复审与用户页面验收（尚未勾除 D3-A 最终验收项）
+- **分支**：`feature/phase-d-agent`（最终自测与验收基线 `cfe9536`）
+- **当前版本**：`d3a-v3` / `guide-v3` / `walkthrough-v3`
+- **状态**：**2026-12-25 用户已亲自验收通过并正式封箱**；即日起冻结 `guide.py`、`reader.py`、`serve.py` 核心逻辑，不再修改 D3-A 边缘问题或重跑付费模型。
 
 ---
 
@@ -73,3 +73,23 @@
 - **真实 Chromium 复验（Chromium CDP 无头）**：
   1. **物理离线 `file://` 打开 `c-greet/atlas.html` 与 `subcast/atlas.html`**：`g.report_key` 校验生效、0 次外部网络请求、0 页面异常、0 重复 HTML ID、在线控件全部隐藏；缓存卡片展开/跳转/返回通过；切点无缓存卡片完全清空旧讲解；Click 空 `__init__.py` 显示 `文件级定位 · 基础解析与显式导入 · 空文件`（无 `L1`）。
   2. **在线延迟响应与 R3-M04 双场景复验**：DeepSeek Q1 在途预览改 Q2 切 GLM 0 次 `/ask`；在途 DS 讲解切走后返回 `cached=false` 不覆盖当前 GLM 视图且不泄露保存按钮，点击「未落盘」胶囊后保存按钮准确出现，切回已保存 GLM 胶囊自动隐藏，切回点击保存准确提交 `tok-slow-ds`。
+
+---
+
+## 四、最终收口微修、验收实测与用户结论（基线 `cfe9536`）
+
+1. **最终收口微修（净增 23 行业务代码，零付费调用）**：
+   - [guide.py](../guide.py)：脱敏增加 C 级关键词快检与左边界锚定、排除全大写常量误脱敏（SubCast 541 文件脱敏由 `3.039s` 降至 **`0.427s`**，检索构建由 `2.222s` 降至 **`0.503s`**）；模块级无所属节点调用（如 `src/click/_compat.py:13`）不再充当 `primary_site_id`，仅保留在 `related_site_ids`。
+   - [serve.py](../serve.py)：`validate_report_graph()` 增补 `sources`/`runs`/`events`/`nodes`/`edges` 内部类型校验；抽象 `_atomic_write_text()` 在 `finally` 清理残留 `.tmp`；落盘 `atlas.json` 前先行校验摘要；`/save` 异常路径释放 `in_flight` 防止令牌卡死。
+   - [reader.py](../reader.py)：`parse_sse()` 记录 `prev_finish` 拒绝重复 `stop` 块追加正文。
+   - [guide.js](../guide.js)：缓存指纹长度收紧为 64 位，异步保存回调仅在当前视图仍为发起保存的回答时写入状态栏；同步刷新 Click 与 SubCast 两份离线 `atlas.html`。
+   - 历史归档：从 `03142fd` 原样导出 [phase-d3a-evidence-v2-legacy.json](./phase-d3a-evidence-v2-legacy.json)（`441 / 431`）。
+2. **最终全量验收测试结果（基线 `cfe9536`）**：
+   - Python 全量单测 **118 项（109 通过 / 9 跳过 Docker & POSIX / 0 失败，16.32s）**；Node 语法与单测 **26/26 通过**；`atlas.py demo --trace-trusted main.py` 通过（输出 `72`）；
+   - **29/29** 历史报告全部构建成功且在预算内；**12/12** 组 v3 实证输入 SHA-256 逐字节重建一致；两份离线 `atlas.html` 与当前代码重渲染逐字节一致；
+   - 真实 Chromium 离线与在线实测通过（0 页面异常、离线 0 网络请求、`#returnTo` 精确恢复、在线方案 A 确认条与本地缓存复用均正常）。
+3. **已知边界（主动不作过度工程化，记录备查）**：
+   - 外发脱敏针对公开仓库常见凭据模式提供尽力兜底，不替代专业语法级密钥扫描器；
+   - Python 条件行采用 AST 精确识别，其余语言采用保守行级语法匹配；
+   - 程序严格核验结构化短编号引用的存在性与归属，自然语言正文语义与跨语言候选仍须读者对照原文核实。
+4. **用户验收结论**：**通过并正式封箱（2026-12-25）**。项目负责人已亲自确认 D3-A 验收通过，冻结后端底座（`guide.py`、`reader.py`、`serve.py`），不再修改 D3-A 边缘问题，正式进入极简可控版 D3-B 开发。
