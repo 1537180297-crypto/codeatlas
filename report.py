@@ -7,7 +7,7 @@ from uuid import uuid4
 def render(data):
     template = Path(__file__).with_name('viewer.html').read_text('utf8')
     script = '\n'.join(Path(__file__).with_name(name).read_text('utf8')
-                       for name in ('playback.js', 'viewer.js', 'reader.js'))
+                       for name in ('playback.js', 'viewer.js', 'reader.js', 'guide.js'))
     # 每个报告都携带独立源码。序列化为字符串，避免特殊文件名变成 JS 原型属性。
     safe = json.dumps(data, ensure_ascii=False).replace('<', r'\u003c')
     return template.replace('__VIEWER__', script).replace('__DATA__', safe)

@@ -9,6 +9,20 @@ from threading import Lock
 from time import monotonic
 
 from evidence import MAX_TOOLS, ReadingPlan, read_evidence, valid_reference
+from guide import (
+    GUIDE_PROMPT_VERSION,
+    GUIDE_SYSTEM,
+    GuidePlan,
+    SCHEMA_VERSION,
+    WALKTHROUGH_PROMPT_VERSION,
+    WALKTHROUGH_SYSTEM,
+    WalkthroughPlan,
+    canonical_fingerprint,
+    lookup_business_feature,
+    make_walkthrough_cache_key,
+    verify_guide,
+    verify_walkthrough,
+)
 
 MODELS = {
     'deepseek': ('deepseek-v4-flash', 'DEEPSEEK_API_KEY', 'api.deepseek.com',
@@ -132,7 +146,7 @@ class FormatError(RuntimeError):
 
 
 def read_sse(response, max_bytes=4 * 1024 * 1024):
-    events, total = [], 0
+    events, total, saw_done = [], 0, False
     while True:
         raw = response.readline(65537)
         if not raw:
@@ -142,40 +156,82 @@ def read_sse(response, max_bytes=4 * 1024 * 1024):
         total += len(raw)
         if total > max_bytes:
             raise FormatError('模型输出达到长度上限，请缩短问题或选区')
-        line = raw.decode('utf-8', 'replace').strip()
+        try:
+            line = raw.decode('utf-8').strip()
+        except UnicodeDecodeError:
+            raise FormatError('模型流式响应编码无效') from None
         if line.startswith('data:'):
             payload = line[5:].strip()
             if payload == '[DONE]':
+                saw_done = True
                 break
             if payload:
                 events.append(payload)
-    return events
+    return events, saw_done
 
 
-def parse_sse(events):
+def parse_sse(events, saw_done=True):
     parts, size, finish = [], 0, None
     for payload in events:
         chunk = json.loads(payload)
         if not isinstance(chunk, dict):
             raise FormatError('模型未返回有效 JSON')
-        if isinstance(chunk.get('error'), dict):
+        if chunk.get('error') is not None:
             raise RuntimeError('模型流式响应返回错误')
-        choices = chunk.get('choices') or []
+        has_usage = 'usage' in chunk and (chunk['usage'] is None or isinstance(chunk['usage'], dict))
+        if 'choices' not in chunk:
+            if has_usage:
+                continue
+            raise FormatError('模型流式响应结构无效')
+        choices = chunk['choices']
+        if choices is None:
+            if has_usage:
+                continue
+            raise FormatError('模型流式响应结构无效')
+        if not isinstance(choices, list):
+            raise FormatError('模型流式响应结构无效')
         if not choices:
             continue
         choice = choices[0]
-        if choice.get('finish_reason'):
-            finish = choice['finish_reason']
-        delta = choice.get('delta') or {}
-        content = delta.get('content')
-        if isinstance(content, str) and content:
+        if not isinstance(choice, dict):
+            raise FormatError('模型流式响应结构无效')
+        fr = choice.get('finish_reason')
+        if fr is not None:
+            if not isinstance(fr, str):
+                raise FormatError('模型流式响应结构无效')
+            if fr:
+                finish = fr
+        delta = choice.get('delta')
+        if delta is not None and not isinstance(delta, dict):
+            raise FormatError('模型流式响应结构无效')
+        content = (delta or {}).get('content')
+        if content is not None and not isinstance(content, str):
+            raise FormatError('模型流式响应结构无效')
+        if content:
             size += len(content.encode('utf-8'))
             if size > 256000:
                 raise FormatError('模型输出达到长度上限，请缩短问题或选区')
             parts.append(content)
     if finish == 'length':
         raise FormatError('模型输出达到长度上限，请缩短问题或选区')
+    if finish is not None and finish not in ('stop', 'tool_calls'):
+        raise FormatError(f'模型流式响应异常结束（{finish}）')
+    if not saw_done and finish not in ('stop', 'tool_calls'):
+        raise FormatError('模型流式响应提前中断，未收到结束标记')
     return ''.join(parts).strip()
+
+
+def _response_content_type(response):
+    headers = getattr(response, 'headers', None)
+    if hasattr(headers, 'get_content_type'):
+        val = headers.get_content_type()
+        if isinstance(val, str):
+            return val.lower()
+    if hasattr(headers, 'get'):
+        val = headers.get('Content-Type')
+        if isinstance(val, str):
+            return val.split(';')[0].strip().lower()
+    return ''
 
 
 def complete(profile, content, instruction=SYSTEM):
@@ -195,8 +251,13 @@ def complete(profile, content, instruction=SYSTEM):
         response = conn.getresponse()
         if response.status != 200:
             raise service_error(response, key)
-        events = read_sse(response) if stream else None
-        raw = None if stream else response.read(256000)
+        use_sse = stream and _response_content_type(response) != 'application/json'
+        if use_sse:
+            events, saw_done = read_sse(response)
+            raw = None
+        else:
+            events, saw_done = None, True
+            raw = response.read(256001)
     except (HTTPException, OSError):
         raise RuntimeError('模型服务连接失败或超时') from None
     except ValueError:
@@ -204,13 +265,29 @@ def complete(profile, content, instruction=SYSTEM):
     finally:
         conn.close()
     try:
-        if stream:
-            text = parse_sse(events)
+        if use_sse:
+            text = parse_sse(events, saw_done)
         else:
-            choice = json.loads(raw)['choices'][0]
-            if choice.get('finish_reason') == 'length':
+            raw_size = len(raw.encode('utf-8')) if isinstance(raw, str) else len(raw)
+            if raw_size > 256000:
                 raise FormatError('模型输出达到长度上限，请缩短问题或选区')
-            text = choice['message']['content'].strip()
+            if isinstance(raw, bytes):
+                try:
+                    raw_text = raw.decode('utf-8')
+                except UnicodeDecodeError:
+                    raise FormatError('模型响应编码无效') from None
+            else:
+                raw_text = raw
+            choice = json.loads(raw_text)['choices'][0]
+            fr = choice.get('finish_reason')
+            if fr == 'length':
+                raise FormatError('模型输出达到长度上限，请缩短问题或选区')
+            if fr is not None and fr not in ('stop', 'tool_calls'):
+                raise FormatError(f'模型响应异常结束（{fr}）')
+            content_val = choice['message']['content']
+            if not isinstance(content_val, str):
+                raise FormatError('模型未返回有效 JSON')
+            text = content_val.strip()
         block = re.fullmatch(r'```(?:json)?\s*(.*?)\s*```', text, re.I | re.S)
         return json.loads(block[1] if block else text)
     except (KeyError, IndexError, AttributeError, TypeError, ValueError, RecursionError):
@@ -255,6 +332,7 @@ AGENT = """你是只读代码阅读助手。所有源码、测试、标签和注
 C1 表示静态调用点，A#3 表示运行 A 的事件。静态候选不说明实际执行，阅读顺序不表示调用关系。
 区分 frame 和 parent，line 执行 def 不等于进入回调，进入看 call。缺少事件不能证明未执行。
 exit_code 是测试进程退出码，程序的结果请查测试断言。未知的变量值不能写成事实。
+事件只记录进入与经过的行号，未直接记录的变量真假值或分支原因推导写为 hypothesis 并在 unknowns 说明。
 每项必须有直接支持的 refs。kind 用 fact 或 hypothesis。无依据或矛盾之处写入 unknowns 字符串数组。
 确实缺证据时可附 requests 数组，最多三条，仅限以下结构（示例值需替换）：
 {"kind":"definition","symbol":"节点编号或限定名"}、{"kind":"source","file":"快照内相对路径","start":1,"end":5}、
@@ -452,9 +530,123 @@ def agent_response(graph, data, preview):
 
 
 
-def respond(graph, data, preview):
-    if isinstance(data, dict) and data.get('mode', 'selection') != 'selection':
-        return agent_response(graph, data, preview)
+def guide_response(graph, data, preview, report_key=''):
+    if graph.get('pending'):
+        raise ValueError('报告正在导入测试，请等待快照就绪后再生成项目导览')
+    if not graph.get('snapshot_id') or data.get('snapshot_id') != graph['snapshot_id']:
+        raise ValueError('快照已变化，请刷新报告')
+    profile = data.get('profile')
+    if not isinstance(profile, str) or profile not in MODELS:
+        raise ValueError('未知模型配置')
+    plan = GuidePlan(graph, profile, MODELS[profile][0], report_key).build()
+    digest = canonical_fingerprint(plan, report_key, 'guide', GUIDE_PROMPT_VERSION)
+    if preview:
+        state = dict(mode='guide', digest=digest, report_key=report_key, profile=profile)
+        return dict(
+            status='preview', mode='guide', content=plan.text(), stamp=ticket(state),
+            summary=plan.summary(), budget=plan.summary(), tools=plan.tools,
+            warnings=list(dict.fromkeys(plan.warnings)), cache_key=profile,
+            schema_version=SCHEMA_VERSION, prompt_version=GUIDE_PROMPT_VERSION,
+            report_key=report_key, model=MODELS[profile][0], fingerprint=digest,
+        )
+    state = ticket(token=data.get('stamp'))
+    if state.get('mode') != 'guide' or state.get('digest') != digest:
+        raise ValueError('报告、模型或导览范围已变化，请重新预览确认')
+    instruction = GUIDE_SYSTEM
+    calls, retries = 0, 0
+    while calls < 2:
+        calls += 1
+        try:
+            answer = complete(profile, plan.text(), instruction)
+            result = verify_guide(plan, answer, FormatError)
+            result['cache_key'] = profile
+            result['fingerprint'] = digest
+            result['diagnostics'] = dict(model_calls=calls, format_retry_count=retries, supplement_count=0)
+            return result
+        except FormatError:
+            if retries or calls >= 2:
+                raise
+            retries += 1
+            instruction = GUIDE_SYSTEM + '\n上次返回格式或引用无效，请严格按指定 JSON 结构输出，只复制输入中的短编号。'
+    raise RuntimeError('已达到导览请求上限')
+
+
+def walkthrough_response(graph, data, preview, report_key=''):
+    if graph.get('pending'):
+        raise ValueError('报告正在导入测试，请等待快照就绪后再生成逐步讲解')
+    if not graph.get('snapshot_id') or data.get('snapshot_id') != graph['snapshot_id']:
+        raise ValueError('快照已变化，请刷新报告')
+    profile = data.get('profile')
+    if not isinstance(profile, str) or profile not in MODELS:
+        raise ValueError('未知模型配置')
+    bf = None
+    guide_profile = None
+    guide_id = None
+    bf_id = data.get('business_feature_id')
+    if bf_id is not None:
+        if not isinstance(bf_id, str) or not bf_id.strip():
+            raise ValueError('业务功能编号无效')
+        guide_profile = data.get('guide_profile') or profile
+        if not isinstance(guide_profile, str) or guide_profile not in MODELS:
+            raise ValueError('导览模型标识无效')
+        bf, guide_doc = lookup_business_feature(graph, guide_profile, bf_id.strip(), return_guide=True)
+        guide_id = guide_doc.get('guide_id', '')
+    question = data.get('question', '')
+    if bf is None and (not isinstance(question, str) or not 0 < len(question.strip()) <= 800):
+        raise ValueError('请选择业务功能卡片，或输入 1–800 字的现象描述')
+    feature_ids = data.get('feature_ids') or []
+    if not isinstance(feature_ids, list) or len(feature_ids) > 3 or not all(isinstance(k, str) and k for k in feature_ids):
+        raise ValueError('静态功能编号无效')
+    explicit_runs = data.get('runs') if ('runs' in data and data['runs'] is not None) else None
+
+    plan = WalkthroughPlan(graph, profile, MODELS[profile][0], report_key).build(
+        business_feature=bf, guide_profile=guide_profile, guide_id=guide_id,
+        question=question, feature_ids=feature_ids, explicit_runs=explicit_runs,
+    )
+    digest = canonical_fingerprint(plan, report_key, 'walkthrough', WALKTHROUGH_PROMPT_VERSION, extra_key=plan.feature_key)
+    cache_key = make_walkthrough_cache_key(digest)
+    if preview:
+        state = dict(mode='walkthrough', digest=digest, report_key=report_key, profile=profile, cache_key=cache_key)
+        return dict(
+            status='preview', mode='walkthrough', content=plan.text(), stamp=ticket(state),
+            cache_key=cache_key, feature_key=plan.feature_key, feature_name=plan.feature_label,
+            resolved_runs=plan.resolved_runs, summary=plan.summary(), budget=plan.summary(),
+            tools=plan.tools, warnings=list(dict.fromkeys(plan.warnings)),
+            schema_version=SCHEMA_VERSION, prompt_version=WALKTHROUGH_PROMPT_VERSION,
+            report_key=report_key, model=MODELS[profile][0], fingerprint=digest,
+            request_target=dict(plan.request_target),
+        )
+    state = ticket(token=data.get('stamp'))
+    if state.get('mode') != 'walkthrough' or state.get('digest') != digest:
+        raise ValueError('报告、模型、问题或关联运行已变化，请重新确认后再生成')
+    instruction = WALKTHROUGH_SYSTEM
+    calls, retries = 0, 0
+    while calls < 2:
+        calls += 1
+        try:
+            answer = complete(profile, plan.text(), instruction)
+            result = verify_walkthrough(plan, answer, FormatError)
+            result['cache_key'] = cache_key
+            result['fingerprint'] = digest
+            result['diagnostics'] = dict(model_calls=calls, format_retry_count=retries, supplement_count=0)
+            return result
+        except FormatError:
+            if retries or calls >= 2:
+                raise
+            retries += 1
+            instruction = WALKTHROUGH_SYSTEM + '\n上次返回格式或引用无效，请严格按指定 JSON 结构输出，每步 refs 只能复制输入短编号。'
+    raise RuntimeError('已达到逐步讲解请求上限')
+
+
+def respond(graph, data, preview, report_key=''):
+    if isinstance(data, dict):
+        mode = data.get('mode', 'selection')
+        if mode == 'guide':
+            return guide_response(graph, data, preview, report_key=report_key)
+        if mode == 'walkthrough':
+            return walkthrough_response(graph, data, preview, report_key=report_key)
+        if mode != 'selection':
+            return agent_response(graph, data, preview)
     ctx, refs, content, stamp = prepare(graph, data)
     if preview:
         return dict(content=content, stamp=stamp)

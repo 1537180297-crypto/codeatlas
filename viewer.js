@@ -72,18 +72,22 @@ function overview(){
     Object.entries(g.files).map(([p,f])=>f.language+'　'+p+'　'+depth(p)).join('\n')+'\n'+
     Object.entries(g.skipped).map(([p,r])=>'跳过 '+p+' · '+r).join('\n');
   for(const path of Object.keys(g.sources)) files.add(new Option(path,path));
-  files.onchange = () => show({name:files.value,file:files.value,line:1});
+  files.onchange = () => {
+    const f = files.value;
+    show({name:f,file:f,line:sourceRows(f).length?1:null});
+  };
 }
 function depth(file){
   return g.analysis?.[file] || (g.files[file]?.language==='text' ? '文本' : '历史快照');
 }
 function locate(file,line,site){
   if(!Object.hasOwn(g.sources,file)) return;
-  if(opened!==file || line<=base || line>base+code.childElementCount){
+  const rows = sourceRows(file);
+  const hasLine = typeof line==='number' && line>=1 && rows.length>=line;
+  if(opened!==file || (hasLine && (line<=base || line>base+code.childElementCount))){
     opened = files.value = file;
     code.replaceChildren();
-    const rows = sourceRows(file);
-    base = rows.length>10000 ? Math.max(0,line-1000) : 0;
+    base = rows.length>10000 ? Math.max(0,(hasLine?line:1)-1000) : 0;
     for(let i=base; i<Math.min(rows.length,base+10000); i++){
       const row = document.createElement('div'), num = document.createElement('span');
       num.textContent = i+1;
@@ -97,6 +101,7 @@ function locate(file,line,site){
     mark.replaceWith(mark.textContent);
     row.normalize();
   }
+  if(!hasLine) return;
   const hit = code.children[line-base-1];
   if(!hit) return;
   hit.classList.add('hit');
@@ -176,7 +181,11 @@ function display(n,line=n.line,site=null,following=false){
     !following && e && '回放停在 #'+(e.seq??cursor+1)+'，点击回放位置可返回'
   ].filter(Boolean).join('　');
   $('name').textContent = n.qualname||n.name;
-  $('position').textContent = n.file+'　L'+line+(site?':'+site.column:'')+' · '+depth(n.file)+(n.reason?' · '+n.reason:'');
+  const rows = Object.hasOwn(g.sources,n.file) ? sourceRows(n.file) : [];
+  const hasLine = typeof line==='number' && line>=1 && rows.length>=line;
+  const locText = hasLine ? ('L'+line+(site?':'+site.column:'')) : '文件级定位';
+  const noteReason = n.reason || (!rows.length && Object.hasOwn(g.sources,n.file) ? '空文件' : '');
+  $('position').textContent = n.file+'　'+locText+' · '+depth(n.file)+(noteReason?' · '+noteReason:'');
   locate(n.file,line,site);
   relationships(n,site);
   if(n.event && !n.id){
@@ -197,7 +206,7 @@ function search(){
   box.replaceChildren();
   for(const n of g.nodes) if((n.qualname+' '+n.file).toLowerCase().includes(q)) definition('list',n);
   for(const [file,text] of Object.entries(g.sources)){
-    if(file.toLowerCase().includes(q)) button('list',file,depth(file),()=>show({file,name:file,line:1}));
+    if(file.toLowerCase().includes(q)) button('list',file,depth(file),()=>show({file,name:file,line:sourceRows(file).length?1:null}));
     if(!q || !text.toLowerCase().includes(q)) continue;
     let count=0;
     for(const [i,row] of text.split(/\r\n?|\n/).entries()){
@@ -390,7 +399,7 @@ function focusRun(){
   }else{
     const n=g.nodes.find(n=>n.file===run?.test_id?.split('::')[0] && n.line===run.line) || g.nodes[0];
     if(n) display(n);
-    else if(files.length) display({name:files.value,file:files.value,line:1});
+    else if(files.length) display({name:files.value,file:files.value,line:sourceRows(files.value).length?1:null});
     else $('name').textContent='未识别到函数';
   }
 }

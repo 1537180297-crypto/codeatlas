@@ -86,17 +86,81 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 #answers button{width:auto;margin:3px;color:#006459;padding:4px 8px;font-size:13px}
 #answers p{margin:8px 0}
 #qaState{color:#875019}
+#aiGuide,#walkthroughPanel{margin-bottom:10px;border-left:4px solid #00836d}
+#aiGuide .row,#walkthroughPanel .row{margin:6px 0}
+#aiGuideModel{width:auto;min-width:150px;flex:0 1 auto}
+#aiGuideGen,#aiGuideApprove,#walkthroughApprove{background:#006c60;color:white;font-weight:650}
+#aiGuideState,#walkthroughState{color:#875019;margin-top:4px}
+.confirm-bar{background:#eef8f5;border:1px solid #b8dfd4;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:14px}
+.confirm-bar pre{max-height:220px;overflow:auto;background:#fff;border:1px solid #d5e2ec;padding:8px;margin:8px 0 0;font-size:12px}
+#aiGuidePurpose{margin:8px 0;font-size:15px}
+#aiGuidePurpose button,.wt-refs button{width:auto;margin:2px 4px 2px 0;padding:3px 8px;font-size:12px;color:#005c50;background:#e4f5f0}
+#aiGuideModules{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#aiGuideModules button{width:auto;margin:0;padding:5px 10px;font-size:13px;background:#eef4f9;border:1px solid #d3e1ec}
+#aiGuideCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:10px 0 4px}
+.bf-card{margin:0;padding:12px 14px;background:#f7fbfa;border:1px solid #cde4dd;border-radius:10px;text-align:left;display:flex;flex-direction:column;gap:4px}
+.bf-card:hover,.bf-card.active{background:#dff6ee;border-color:#00836d;color:#10293e}
+.bf-card strong{font-size:15px;color:#005c50}
+.bf-card small{font-size:12px;color:#4a637a}
+#walkthroughSaved{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#walkthroughSaved button{width:auto;margin:0;padding:4px 10px;font-size:12px;background:#eef4f9}
+.wt-overview{margin:6px 0 10px;color:#22435f;font-size:14px}
+.wt-bridge{background:#fff7e6;border:1px solid #efd5a1;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;color:#7a4b0b}
+.wt-step{border:1px solid #dbe4ed;border-left:3px solid #00836d;border-radius:8px;padding:10px 12px;margin:8px 0;background:#fcfefe}
+.wt-step-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.wt-badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:600;background:#daf5ed;color:#005c50}
+.wt-badge.hyp{background:#fff0d6;color:#875019}
+.wt-step p{margin:4px 0;font-size:14px}
+.wt-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin:8px 0}
+.wt-term{background:#f1f6fb;border:1px solid #d5e2ee;border-radius:7px;padding:7px 10px;font-size:13px}
+.wt-term strong{display:block;color:#14496b;margin-bottom:2px}
+.wt-unknowns{background:#fff8eb;border-radius:7px;padding:8px 10px;margin-top:8px;font-size:13px;color:#875019}
 </style>
 <header><div><a href="/" id="back" hidden>切换报告 / 导入</a><b>CodeAtlas</b><span id="project"></span></div></header>
 <main>
+<article id="aiGuide">
+<div class="row"><strong>AI 项目导览与业务功能</strong>
+<select id="aiGuideModel" aria-label="导览与讲解模型" hidden></select>
+<button type="button" id="aiGuideGen" hidden>AI 生成项目导览与业务功能</button>
+<button type="button" id="aiGuideSavePending" hidden>保存当前回答到本地</button>
+<button type="button" id="aiGuideReexport" hidden>重新导出离线页面</button></div>
+<small id="aiGuideState" role="status"></small>
+<div id="aiGuideConfirm" class="confirm-bar" hidden>
+<div class="row"><span id="aiGuideConfirmText"></span>
+<button type="button" id="aiGuideApprove">确认生成</button>
+<button type="button" id="aiGuideCancel">取消</button>
+<button type="button" id="aiGuideToggleRaw">查看发送明细 ▾</button></div>
+<pre id="aiGuideRaw" hidden></pre></div>
+<div id="aiGuideContent" hidden>
+<small id="aiGuideMeta"></small>
+<div id="aiGuidePurpose"></div>
+<div id="aiGuideModules"></div>
+<div id="aiGuideCards"></div>
+<div id="aiGuideUnknowns" class="wt-unknowns" hidden></div></div>
+</article>
+<article id="walkthroughPanel" hidden>
+<div class="row"><strong id="walkthroughTitle">功能逐步讲解</strong>
+<span id="walkthroughMeta" style="font-size:13px;color:#526c84;flex:1"></span>
+<button type="button" id="walkthroughRegen" hidden>用当前模型重新讲解</button>
+<button type="button" id="walkthroughClose">收起</button></div>
+<div id="walkthroughSaved" hidden></div>
+<small id="walkthroughState" role="status"></small>
+<div id="walkthroughConfirm" class="confirm-bar" hidden>
+<div class="row"><span id="walkthroughConfirmText"></span>
+<button type="button" id="walkthroughApprove">确认生成</button>
+<button type="button" id="walkthroughCancel">取消</button>
+<button type="button" id="walkthroughToggleRaw">查看发送明细 ▾</button></div>
+<pre id="walkthroughRaw" hidden></pre></div>
+<div id="walkthroughBody"></div>
+</article>
 <details id="overview" open style="background:white;border:1px solid #dbe4ed;border-radius:12px;padding-inline:18px">
 <summary><span id="progress" role="status"></span>项目概览与行为查找</summary>
 <button id="purpose" hidden></button><div id="stats"></div>
 <details><summary>项目目录、入口与分析范围</summary>
 <div id="directories"></div><div id="components"></div><div id="entries"></div><pre id="manifest"></pre></details>
 <details id="warn"><summary></summary><pre></pre></details>
-<form id="find"><input id="question" aria-label="描述想了解的现象" maxlength="300" placeholder="描述现象，例如「为什么加上帮助选项就提前退出」" autocomplete="off">
-<button>查找行为</button></form>
+<form id="find"><input id="question" aria-label="描述想了解的现象" maxlength="300" placeholder="描述现象，例如「为什么加上帮助选项就提前退出」或「英语字幕怎么变成中文的」" autocomplete="off">
+<button>查找行为</button><button type="button" id="findWalkthrough" hidden>AI 逐步讲解此现象</button></form>
 <small id="hint" role="status"></small><div id="matches"></div>
 <button id="compareEntrances" hidden>AI 对照候选 · 仅查已有记录</button>
 </details>
@@ -115,7 +179,7 @@ header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:bloc
 <select id="keyLine" aria-label="跳到关键行"></select></div>
 <button id="now" title="回到当前事件"></button></div>
 </article>
-<article id="reader"><details id="qa"><summary>AI 问答 · 对照源码与运行</summary>
+<article id="reader"><details id="qa"><summary>AI 自由追问与模型对照 · 完整预览确认</summary>
 <small id="qaState" role="status">离线报告可查源码与回放。请在本机服务中打开报告使用问答。</small>
 <div id="qaControls" hidden>
 <div class="row">阅读方式<select id="qaMode" aria-label="阅读方式">

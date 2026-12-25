@@ -272,7 +272,63 @@ class EvidenceTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(RuntimeError, '流式响应返回错误'):
             reader.complete('openkodo', '{}')
-        self.assertEqual(connection.return_value.request.call_count, 4)
+        # 提前断流（既无 [DONE] 也无正常 finish_reason）应拒绝作为完整成功
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"ok":true}'}}]}) + '\n').encode(),
+            b'',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '提前中断'):
+            reader.complete('openkodo', '{}')
+        # 非法 chunk 结构（delta 非 dict）应归类为 FormatError
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': 'bad', 'finish_reason': 'stop'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '结构无效'):
+            reader.complete('openkodo', '{}')
+        # 上游在 stream=True 下返回 HTTP 200 application/json 普通响应时自动回退解析
+        response.headers = {'Content-Type': 'application/json; charset=utf-8'}
+        response.read.return_value = json.dumps({'choices': [{'message': {'content': '{"fallback":1}'}}]}).encode()
+        self.assertEqual(reader.complete('openkodo', '{}'), {'fallback': 1})
+        # 非流式响应超出 256000 字节应报长度上限，避免截断后误解析
+        response.read.return_value = b'x' * 256001
+        with self.assertRaisesRegex(reader.FormatError, '长度上限'):
+            reader.complete('openkodo', '{}')
+        response.headers = {}
+        # M-06: SSE 合法空 usage 块应通过；非法 choices/delta.content/finish_reason/编码应拒绝
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"ok":1}'}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            ('data: ' + json.dumps({'choices': [], 'usage': {'total_tokens': 10}}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        self.assertEqual(reader.complete('openkodo', '{}'), {'ok': 1})
+        # 已有完整 JSON 后插入非法 choices 类型也必须失败
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"ok":1}'}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            ('data: ' + json.dumps({'choices': 'invalid'}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '结构无效'):
+            reader.complete('openkodo', '{}')
+        # delta.content 非字符串必须失败
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': 123}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '结构无效'):
+            reader.complete('openkodo', '{}')
+        # 异常 finish_reason（如 content_filter）即使收到 [DONE] 也必须失败
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"ok":1}'}, 'finish_reason': 'content_filter'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '异常结束'):
+            reader.complete('openkodo', '{}')
+        # 非法 UTF-8 字节流应报编码无效
+        response.readline.side_effect = [b'data: \xff\xfe\n', b'']
+        with self.assertRaisesRegex(reader.FormatError, '编码无效'):
+            reader.complete('openkodo', '{}')
+        self.assertEqual(connection.return_value.request.call_count, 13)
         with patch.dict(os.environ, OPENKODO_API_KEY=''):
             with self.assertRaisesRegex(ValueError, 'OPENKODO_API_KEY'):
                 reader.complete('openkodo', '{}')
