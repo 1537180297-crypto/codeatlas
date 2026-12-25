@@ -163,16 +163,98 @@ def run_step(report_key, graph, mode, profile, live=False, persist=False, extra=
     )
 
 
+def summarize_walkthrough_metrics(result):
+    """统一口径统计逐步讲解的引用次数、去重短编号、源码位置、事件与调用点数量（R3-L01）。"""
+    steps = (result or {}).get('steps') or []
+    ref_occurrences = 0
+    unique_ref_keys = set()
+    unique_source_locs = set()
+    unique_event_keys = set()
+    unique_site_ids = set()
+    primary_sites = 0
+    related_sites = 0
+    condition_refs = 0
+    terms = 0
+    for st in steps:
+        if st.get('primary_site_id'):
+            primary_sites += 1
+        related_sites += len(st.get('related_site_ids') or [])
+        condition_refs += len(st.get('condition_refs') or [])
+        terms += len(st.get('terms') or [])
+        for r in st.get('refs') or []:
+            ref_occurrences += 1
+            if r.get('key'):
+                unique_ref_keys.add(r['key'])
+            if r.get('seq') is not None:
+                unique_event_keys.add(r.get('key') or (r.get('run_id'), r.get('seq')))
+            elif r.get('site_id'):
+                unique_site_ids.add(r['site_id'])
+            else:
+                unique_source_locs.add((r.get('file'), r.get('line')))
+    return {
+        'steps': len(steps),
+        'ref_occurrences': ref_occurrences,
+        'unique_ref_keys': len(unique_ref_keys),
+        'unique_source_locs': len(unique_source_locs),
+        'unique_event_keys': len(unique_event_keys),
+        'unique_site_ids': len(unique_site_ids),
+        'primary_site_count': primary_sites,
+        'related_site_count': related_sites,
+        'condition_ref_count': condition_refs,
+        'terms': terms,
+        'bridges': len((result or {}).get('bridges') or []),
+    }
+
+
+def summarize_evidence_doc(doc):
+    """汇总整份 phase-d3a-evidence.json 的确定性统计表，消除手工去重口径偏差。"""
+    rows = []
+    totals = {
+        'walkthroughs': 0, 'steps': 0, 'ref_occurrences': 0, 'unique_ref_keys': 0,
+        'unique_source_locs': 0, 'unique_event_keys': 0, 'unique_site_ids': 0,
+        'primary_site_count': 0, 'related_site_count': 0, 'condition_ref_count': 0,
+        'terms': 0, 'bridges': 0,
+    }
+    for tname, models in (doc.get('targets') or {}).items():
+        for prof, rec in models.items():
+            wt = (rec or {}).get('walkthrough') or {}
+            m = summarize_walkthrough_metrics(wt.get('result'))
+            rows.append({'group': 'business_feature', 'target': tname, 'profile': prof,
+                         'input_sha256': (wt.get('input_sha256') or '')[:12], **m})
+            totals['walkthroughs'] += 1
+            for k in m:
+                totals[k] += m[k]
+    for tname, grp in (doc.get('same_input_comparisons') or {}).items():
+        for prof in ('deepseek', 'openkodo'):
+            wt = (grp or {}).get(prof) or {}
+            if not wt:
+                continue
+            m = summarize_walkthrough_metrics(wt.get('result'))
+            rows.append({'group': 'same_input', 'target': tname, 'profile': prof,
+                         'input_sha256': (wt.get('input_sha256') or '')[:12], **m})
+            totals['walkthroughs'] += 1
+            for k in m:
+                totals[k] += m[k]
+    return {'rows': rows, 'totals': totals}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('target', choices=TARGETS)
-    p.add_argument('profile', choices=reader.MODELS)
+    p.add_argument('target', nargs='?', choices=TARGETS)
+    p.add_argument('profile', nargs='?', choices=reader.MODELS)
     p.add_argument('--live', action='store_true')
     p.add_argument('--persist', action='store_true')
     p.add_argument('--skip-guide', action='store_true', help='仅运行 walkthrough（适用于同输入对照）')
     p.add_argument('--question', help='可选：用自由现象替代业务功能卡片')
     p.add_argument('--out', type=Path)
+    p.add_argument('--stats', type=Path, help='汇总指定证据 JSON 的统一统计口径（零费用只读）')
     args = p.parse_args()
+    if args.stats:
+        doc = json.loads(args.stats.read_bytes())
+        print(json.dumps(summarize_evidence_doc(doc), ensure_ascii=False, indent=2))
+        return
+    if not args.target or not args.profile:
+        p.error('需要指定 target 和 profile，或传入 --stats <evidence.json>')
     key = TARGETS[args.target]
     path = serve.STORE / key / 'atlas.json'
     graph = json.loads(path.read_bytes())

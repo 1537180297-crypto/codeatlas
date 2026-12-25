@@ -1,18 +1,74 @@
 // D3-A AI 项目导览、业务功能卡片、逐步关键源码与术语讲解（在线与离线单文件通用，全程 textContent 防 XSS）。
-function validCachedGuides(graph){
+const CURRENT_SCHEMA_VERSION='d3a-v3';
+const CURRENT_GUIDE_PROMPT_VERSION='guide-v3';
+const CURRENT_WALKTHROUGH_PROMPT_VERSION='walkthrough-v3';
+const KNOWN_PROFILE_MODELS={deepseek:'deepseek-v4-flash',openkodo:'glm-5.3'};
+
+function currentReportKey(graph){
+  if(typeof online!=='undefined' && online && typeof location!=='undefined'){
+    const m=/^\/report\/([a-z0-9-]{1,48})\/atlas\.html$/.exec(location.pathname||'');
+    if(m) return m[1];
+  }
+  return (graph && typeof graph.report_key==='string') ? graph.report_key : '';
+}
+
+function expectedModelForProfile(profile,profilesList){
+  if(Array.isArray(profilesList) && profilesList.length){
+    const hit=profilesList.find(p=>p.id===profile);
+    if(hit) return hit.model;
+  }
+  return Object.hasOwn(KNOWN_PROFILE_MODELS,profile) ? KNOWN_PROFILE_MODELS[profile] : '';
+}
+
+function isValidGuideDoc(doc,profileKey,graph,profilesList){
+  if(!doc || typeof doc!=='object' || !graph) return false;
+  if(doc.status!=='complete') return false;
+  if(doc.snapshot_id!==graph.snapshot_id) return false;
+  if(doc.schema_version!==CURRENT_SCHEMA_VERSION || doc.prompt_version!==CURRENT_GUIDE_PROMPT_VERSION) return false;
+  const rk=currentReportKey(graph);
+  if(rk && doc.report_key!==rk) return false;
+  const prof=doc.profile;
+  if(typeof prof!=='string' || !prof || (profileKey && prof!==profileKey)) return false;
+  const expModel=expectedModelForProfile(prof,profilesList);
+  if(!expModel || doc.model!==expModel) return false;
+  if(!Array.isArray(doc.modules) || !doc.modules.length) return false;
+  if(!Array.isArray(doc.business_features) || !doc.business_features.length) return false;
+  return true;
+}
+
+function isValidWalkthroughDoc(doc,key,graph,profilesList){
+  if(!doc || typeof doc!=='object' || !graph) return false;
+  if(doc.status!=='complete') return false;
+  if(doc.snapshot_id!==graph.snapshot_id) return false;
+  if(doc.schema_version!==CURRENT_SCHEMA_VERSION || doc.prompt_version!==CURRENT_WALKTHROUGH_PROMPT_VERSION) return false;
+  const rk=currentReportKey(graph);
+  if(rk && doc.report_key!==rk) return false;
+  const prof=doc.profile;
+  if(typeof prof!=='string' || !prof) return false;
+  const expModel=expectedModelForProfile(prof,profilesList);
+  if(!expModel || doc.model!==expModel) return false;
+  if(typeof doc.fingerprint!=='string' || !/^[0-9a-f]{64}$/i.test(doc.fingerprint)) return false;
+  const expectedKey='wt_'+doc.fingerprint.slice(0,16);
+  if(doc.cache_key!==expectedKey) return false;
+  if(key && key!==expectedKey) return false;
+  if(!Array.isArray(doc.steps) || doc.steps.length<3 || doc.steps.length>7) return false;
+  return true;
+}
+
+function validCachedGuides(graph,profilesList){
   const out={};
   for(const [profile,doc] of Object.entries(graph.guides||{})){
-    if(doc && doc.snapshot_id===graph.snapshot_id && Array.isArray(doc.business_features) && doc.business_features.length){
+    if(isValidGuideDoc(doc,profile,graph,profilesList)){
       out[profile]=doc;
     }
   }
   return out;
 }
 
-function validCachedWalkthroughs(graph){
+function validCachedWalkthroughs(graph,profilesList){
   const out=[];
   for(const [key,doc] of Object.entries(graph.walkthroughs||{})){
-    if(doc && doc.snapshot_id===graph.snapshot_id && Array.isArray(doc.steps) && doc.steps.length){
+    if(isValidWalkthroughDoc(doc,key,graph,profilesList)){
       out.push({key,doc});
     }
   }
@@ -20,16 +76,17 @@ function validCachedWalkthroughs(graph){
   return out;
 }
 
-function findCachedWalkthrough(graph,featureKey,profile,guideProfile){
-  const valid=validCachedWalkthroughs(graph).filter(item=>item.doc.feature_key===featureKey);
+function findCachedWalkthrough(graph,featureKey,profile,guideProfile,profilesList){
+  const valid=validCachedWalkthroughs(graph,profilesList).filter(item=>item.doc.feature_key===featureKey);
   if(!valid.length) return null;
-  if(guideProfile && profile){
-    const both=valid.find(item=>item.doc.profile===profile && item.doc.request_target?.guide_profile===guideProfile);
-    if(both) return both;
-  }
   if(profile){
-    const exact=valid.find(item=>item.doc.profile===profile);
-    if(exact) return exact;
+    const byProf=valid.filter(item=>item.doc.profile===profile);
+    if(!byProf.length) return null;
+    if(guideProfile){
+      const exact=byProf.find(item=>item.doc.request_target?.guide_profile===guideProfile);
+      if(exact) return exact;
+    }
+    return byProf[0];
   }
   if(guideProfile){
     const sameGuide=valid.find(item=>item.doc.request_target?.guide_profile===guideProfile);
@@ -38,20 +95,21 @@ function findCachedWalkthrough(graph,featureKey,profile,guideProfile){
   return valid[0];
 }
 
-function isMatchingWalkthroughCache(doc,previewResult,prof,snapshotId){
+function isMatchingWalkthroughCache(doc,previewResult,prof,snapshotId,graph,profilesList){
   if(!doc || !previewResult || !prof) return false;
+  const gObj=graph||{snapshot_id:snapshotId,report_key:previewResult.report_key||''};
+  if(!isValidWalkthroughDoc(doc,previewResult.cache_key,gObj,profilesList)) return false;
   if(doc.snapshot_id!==snapshotId) return false;
-  if(!Array.isArray(doc.steps) || !doc.steps.length || doc.status==='incomplete') return false;
   if(doc.profile!==prof.id || (prof.model && doc.model!==prof.model)) return false;
   if(previewResult.schema_version && doc.schema_version!==previewResult.schema_version) return false;
   if(previewResult.prompt_version && doc.prompt_version!==previewResult.prompt_version) return false;
   if(previewResult.report_key && doc.report_key!==previewResult.report_key) return false;
   if(previewResult.fingerprint && doc.fingerprint!==previewResult.fingerprint) return false;
-  if(previewResult.cache_key && doc.cache_key && doc.cache_key!==previewResult.cache_key) return false;
+  if(previewResult.cache_key && doc.cache_key!==previewResult.cache_key) return false;
   return true;
 }
 
-function targetFromWalkthroughDoc(doc,graph,fallbackGuideProfile=''){
+function targetFromWalkthroughDoc(doc,graph,fallbackGuideProfile='',profilesList){
   if(!doc) return null;
   const rt=doc.request_target;
   if(rt && rt.kind==='business_feature' && rt.business_feature_id){
@@ -73,7 +131,7 @@ function targetFromWalkthroughDoc(doc,graph,fallbackGuideProfile=''){
     };
   }
   if(doc.feature_key?.startsWith('bf_')){
-    const guides=validCachedGuides(graph||{});
+    const guides=validCachedGuides(graph||{},profilesList);
     let ownerProfile=fallbackGuideProfile;
     for(const [gp,gdoc] of Object.entries(guides)){
       if((gdoc.business_features||[]).some(bf=>bf.feature_key===doc.feature_key)){
@@ -294,9 +352,10 @@ function renderWalkthroughDoc(doc){
 async function initGuide(){
   const guideState=$('aiGuideState'), walkState=$('walkthroughState');
   let profilesList=[], activeProfile='', activeGuide=null, activeFeatureKey='', activeWalk=null;
-  let pendingGuide=null, pendingWalk=null, pendingSave=null;
+  let pendingGuide=null, pendingWalk=null;
   let guidePreviewSeq=0, guideViewSeq=0, walkPreviewSeq=0, walkViewSeq=0;
   let guidePreviewInflight=false, walkPreviewInflight=false, guideBusy=false, walkBusy=false;
+  let savingNow=false, reexportNow=false;
   let activeWalkTarget=null;
 
   function currentRunSignature(){
@@ -337,6 +396,34 @@ async function initGuide(){
     walkPreviewInflight=false;
     clearWalkConfirm();
   }
+  function currentPersistenceTarget(){
+    if(!$('walkthroughPanel').hidden && activeWalk){
+      return {mode:'walkthrough',doc:activeWalk};
+    }
+    if(activeGuide){
+      return {mode:'guide',doc:activeGuide};
+    }
+    return null;
+  }
+  function syncPersistenceButtons(){
+    const reexportBtn=$('aiGuideReexport');
+    const saveBtn=$('aiGuideSavePending');
+    const cur=currentPersistenceTarget();
+    if(online && cur && cur.doc.cached===false && cur.doc.save_token){
+      reexportBtn.hidden=true;
+      if(saveBtn){
+        saveBtn.hidden=false;
+        saveBtn.disabled=savingNow;
+      }
+    }else if(online && cur && cur.doc.cached===true && cur.doc.offline_exported===false){
+      reexportBtn.hidden=false;
+      reexportBtn.disabled=reexportNow;
+      if(saveBtn) saveBtn.hidden=true;
+    }else{
+      reexportBtn.hidden=true;
+      if(saveBtn) saveBtn.hidden=true;
+    }
+  }
   function clearWalkthroughView(titleText=''){
     activeWalk=null;
     $('walkthroughTitle').textContent=titleText||'功能逐步讲解';
@@ -344,46 +431,34 @@ async function initGuide(){
     $('walkthroughBody').replaceChildren();
     $('walkthroughRegen').hidden=true;
     refreshSavedWalkthroughPills();
-  }
-  function updatePersistenceButtons(result,mode){
-    const reexportBtn=$('aiGuideReexport');
-    const saveBtn=$('aiGuideSavePending');
-    if(result && result.cached===true && result.offline_exported===false){
-      reexportBtn.hidden=false;
-      pendingSave=null;
-      if(saveBtn) saveBtn.hidden=true;
-    }else if(result && result.cached===false && result.save_token){
-      reexportBtn.hidden=true;
-      pendingSave={token:result.save_token,mode,doc:result};
-      if(saveBtn) saveBtn.hidden=false;
-    }else{
-      reexportBtn.hidden=true;
-      pendingSave=null;
-      if(saveBtn) saveBtn.hidden=true;
-    }
+    syncPersistenceButtons();
   }
 
   function refreshSavedWalkthroughPills(){
-    const saved=validCachedWalkthroughs(g);
+    const saved=validCachedWalkthroughs(g,profilesList);
     const bar=$('walkthroughSaved');
     bar.replaceChildren();
     bar.hidden=!saved.length;
     for(const item of saved){
       const b=document.createElement('button');
       b.type='button';
-      b.textContent=`${item.doc.feature_name}（${item.doc.model||item.doc.profile}）`;
+      const unsavedTag=(item.doc.cached===false && item.doc.save_token)?' · 未落盘':'';
+      b.textContent=`${item.doc.feature_name}（${item.doc.model||item.doc.profile}${unsavedTag}）`;
       if(activeWalk && activeWalk.cache_key===item.key) b.className='active';
       b.onclick=()=>{
         invalidateWalkPreview();
         walkViewSeq++;
-        activeWalk={...item.doc,cache_key:item.key};
+        activeWalk=item.doc;
         activeFeatureKey=item.doc.feature_key||'';
-        activeWalkTarget=targetFromWalkthroughDoc(item.doc,g,activeGuide?.profile||activeProfile);
+        activeWalkTarget=targetFromWalkthroughDoc(item.doc,g,activeGuide?.profile||activeProfile,profilesList);
         renderGuideDoc(activeGuide,activeFeatureKey,onSelectBusinessFeature);
         renderWalkthroughDoc(activeWalk);
-        walkState.textContent='';
+        walkState.textContent=item.doc.cached===false && item.doc.save_token
+          ?(item.doc.cache_warning||'当前回答仅保存在内存中，可点击上方「保存当前回答到本地」落盘。')
+          :'';
         $('walkthroughRegen').hidden=!online || !selectedProfileObj()?.configured;
         refreshSavedWalkthroughPills();
+        syncPersistenceButtons();
       };
       bar.append(b);
     }
@@ -392,7 +467,7 @@ async function initGuide(){
     return profilesList.find(p=>p.id===activeProfile)||null;
   }
   function syncCachedGuideView(){
-    const cached=validCachedGuides(g);
+    const cached=validCachedGuides(g,profilesList);
     activeGuide=cached[activeProfile]||Object.values(cached)[0]||null;
     if(activeGuide){
       renderGuideDoc(activeGuide,activeFeatureKey,onSelectBusinessFeature);
@@ -406,11 +481,12 @@ async function initGuide(){
         :'离线模式且无缓存导览：已展示下方静态概览、文件与源码检索。';
     }
     refreshSavedWalkthroughPills();
-    const saved=validCachedWalkthroughs(g);
+    const saved=validCachedWalkthroughs(g,profilesList);
     if(saved.length && !activeWalk){
       $('walkthroughPanel').hidden=false;
       $('walkthroughTitle').textContent='已缓存的逐步讲解（点下方卡片展开）';
     }
+    syncPersistenceButtons();
   }
 
   async function requestGuidePreview(){
@@ -475,9 +551,9 @@ async function initGuide(){
         activeGuide=result;
         renderGuideDoc(activeGuide,activeFeatureKey,onSelectBusinessFeature);
         $('aiGuideGen').textContent='重新生成导览';
-        updatePersistenceButtons(result,'guide');
         guideState.textContent=result.cache_warning||'项目导览已生成并缓存到本地报告（离线可读）。';
       }
+      syncPersistenceButtons();
     }catch(err){
       if(vSeq===guideViewSeq){
         clearGuideConfirm();
@@ -505,13 +581,14 @@ async function initGuide(){
 
     if(!online){
       if(target.kind==='bf'){
-        const hit=findCachedWalkthrough(g,target.feature_key,activeProfile,target.guide_profile);
+        const hit=findCachedWalkthrough(g,target.feature_key,activeProfile,target.guide_profile,profilesList);
         if(hit){
-          activeWalk={...hit.doc,cache_key:hit.key};
-          activeWalkTarget=targetFromWalkthroughDoc(hit.doc,g,target.guide_profile);
+          activeWalk=hit.doc;
+          activeWalkTarget=targetFromWalkthroughDoc(hit.doc,g,target.guide_profile,profilesList);
           renderWalkthroughDoc(activeWalk);
           walkState.textContent='离线模式：已加载报告内缓存的逐步讲解。';
           refreshSavedWalkthroughPills();
+          syncPersistenceButtons();
           $('walkthroughPanel').scrollIntoView({block:'nearest'});
           return;
         }
@@ -526,6 +603,7 @@ async function initGuide(){
       clearWalkthroughView('准备逐步讲解 · '+(target.name||target.question||''));
     }else{
       $('walkthroughTitle').textContent='准备逐步讲解 · '+(target.name||target.question||'');
+      syncPersistenceButtons();
     }
 
     if(g.pending){
@@ -567,13 +645,16 @@ async function initGuide(){
       }
       walkPreviewInflight=false;
       const cachedDoc=g.walkthroughs?.[result.cache_key];
-      if(!forceRegen && isMatchingWalkthroughCache(cachedDoc,result,prof,g.snapshot_id)){
-        activeWalk={...cachedDoc,cache_key:result.cache_key};
-        activeWalkTarget=targetFromWalkthroughDoc(cachedDoc,g,target.guide_profile||activeGuide?.profile||activeProfile);
+      if(!forceRegen && isMatchingWalkthroughCache(cachedDoc,result,prof,g.snapshot_id,g,profilesList)){
+        activeWalk=cachedDoc;
+        activeWalkTarget=targetFromWalkthroughDoc(cachedDoc,g,target.guide_profile||activeGuide?.profile||activeProfile,profilesList);
         renderWalkthroughDoc(activeWalk);
-        walkState.textContent='已命中同条件本地缓存，无需重复调用模型。';
+        walkState.textContent=cachedDoc.cached===false && cachedDoc.save_token
+          ?'已命中内存中的同条件回答，可点击上方按钮保存至本地报告。'
+          :'已命中同条件本地缓存，无需重复调用模型。';
         $('walkthroughRegen').hidden=!prof.configured;
         refreshSavedWalkthroughPills();
+        syncPersistenceButtons();
         return;
       }
       pendingWalk={payload,stamp:result.stamp,profile:prof,target,runSig,forceRegen};
@@ -625,13 +706,13 @@ async function initGuide(){
         clearWalkConfirm();
         activeWalk=result;
         activeFeatureKey=result.feature_key?.startsWith('bf_')?result.feature_key:'';
-        activeWalkTarget=targetFromWalkthroughDoc(result,g,target.guide_profile||activeGuide?.profile||activeProfile);
+        activeWalkTarget=targetFromWalkthroughDoc(result,g,target.guide_profile||activeGuide?.profile||activeProfile,profilesList);
         renderGuideDoc(activeGuide,activeFeatureKey,onSelectBusinessFeature);
         renderWalkthroughDoc(activeWalk);
         $('walkthroughRegen').hidden=!selectedProfileObj()?.configured;
-        updatePersistenceButtons(result,'walkthrough');
         walkState.textContent=result.cache_warning||'逐步讲解已生成并缓存到本地报告（离线可读）。';
       }
+      syncPersistenceButtons();
     }catch(err){
       if(vSeq===walkViewSeq){
         clearWalkConfirm();
@@ -665,7 +746,7 @@ async function initGuide(){
     raw.hidden=!raw.hidden;
     $('walkthroughToggleRaw').textContent=raw.hidden?'查看发送明细 ▾':'收起发送明细 ▴';
   };
-  $('walkthroughClose').onclick=()=>{invalidateWalkPreview();walkViewSeq++;$('walkthroughPanel').hidden=true};
+  $('walkthroughClose').onclick=()=>{invalidateWalkPreview();walkViewSeq++;$('walkthroughPanel').hidden=true;syncPersistenceButtons()};
   $('walkthroughRegen').onclick=()=>{
     if(activeWalkTarget) return requestWalkthroughPreview(activeWalkTarget,true);
   };
@@ -686,38 +767,59 @@ async function initGuide(){
   });
   if($('aiGuideSavePending')){
     $('aiGuideSavePending').onclick=async()=>{
-      if(!online || !pendingSave) return;
-      const cur=pendingSave;
-      guideState.textContent='正在将内存中的回答保存到本地报告…';
+      const cur=currentPersistenceTarget();
+      if(!online || savingNow || !cur || cur.doc.cached!==false || !cur.doc.save_token) return;
+      savingNow=true;
+      syncPersistenceButtons();
+      const targetState=cur.mode==='walkthrough'?walkState:guideState;
+      targetState.textContent='正在将当前内存回答保存到本地报告…';
       try{
         const res=await fetch('save',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({save_token:cur.token,snapshot_id:g.snapshot_id})});
+          body:JSON.stringify({save_token:cur.doc.save_token,snapshot_id:g.snapshot_id})});
         const out=await readReply(res);
         cur.doc.cached=true;
         cur.doc.offline_exported=out.offline_exported;
         delete cur.doc.save_token;
-        pendingSave=null;
-        $('aiGuideSavePending').hidden=true;
-        $('aiGuideReexport').hidden=out.offline_exported!==false;
+        delete cur.doc.cache_warning;
         if(cur.mode==='guide' && activeGuide===cur.doc) renderGuideDoc(activeGuide,activeFeatureKey,onSelectBusinessFeature);
         if(cur.mode==='walkthrough' && activeWalk===cur.doc) renderWalkthroughDoc(activeWalk);
-        guideState.textContent=out.cache_warning||'已将内存中的回答保存至本地报告并导出离线页面（未重复调用模型）。';
+        refreshSavedWalkthroughPills();
+        if((cur.mode==='guide' && activeGuide===cur.doc) || (cur.mode==='walkthrough' && activeWalk===cur.doc)){
+          targetState.textContent=out.cache_warning||'已将内存中的回答保存至本地报告并导出离线页面（未重复调用模型）。';
+        }
       }catch(err){
-        guideState.textContent=(err.message||'保存失败，回答仍保留在内存中，请稍后重试');
+        const msg=err.message||'保存失败，回答仍保留在内存中，请稍后重试';
+        if(msg.includes('更新的回答') || msg.includes('已过期') || msg.includes('不匹配')){
+          delete cur.doc.save_token;
+          refreshSavedWalkthroughPills();
+        }
+        if((cur.mode==='guide' && activeGuide===cur.doc) || (cur.mode==='walkthrough' && activeWalk===cur.doc)){
+          targetState.textContent=msg;
+        }
+      }finally{
+        savingNow=false;
+        syncPersistenceButtons();
       }
     };
   }
   $('aiGuideReexport').onclick=async()=>{
-    if(!online) return;
-    guideState.textContent='正在重新导出离线 HTML…';
+    const cur=currentPersistenceTarget();
+    if(!online || reexportNow) return;
+    reexportNow=true;
+    syncPersistenceButtons();
+    const targetState=(cur && cur.mode==='walkthrough')?walkState:guideState;
+    targetState.textContent='正在重新导出离线 HTML…';
     try{
       const res=await fetch('export',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({snapshot_id:g.snapshot_id})});
       await readReply(res);
-      $('aiGuideReexport').hidden=true;
-      guideState.textContent='离线 HTML 已重新导出完成。';
+      if(cur) cur.doc.offline_exported=true;
+      targetState.textContent='离线 HTML 已重新导出完成。';
     }catch(err){
-      guideState.textContent=(err.message||'重新导出失败');
+      targetState.textContent=(err.message||'重新导出失败');
+    }finally{
+      reexportNow=false;
+      syncPersistenceButtons();
     }
   };
   new MutationObserver(()=>{

@@ -195,11 +195,18 @@ def parse_sse(events, saw_done=True):
         choice = choices[0]
         if not isinstance(choice, dict):
             raise FormatError('模型流式响应结构无效')
+        prev_finish = finish
         fr = choice.get('finish_reason')
         if fr is not None:
             if not isinstance(fr, str):
                 raise FormatError('模型流式响应结构无效')
             if fr:
+                if fr == 'length':
+                    raise FormatError('模型输出达到长度上限，请缩短问题或选区')
+                if fr not in ('stop', 'tool_calls'):
+                    raise FormatError(f'模型流式响应异常结束（{fr}）')
+                if finish is not None and finish != fr:
+                    raise FormatError('模型流式响应结构无效')
                 finish = fr
         delta = choice.get('delta')
         if delta is not None and not isinstance(delta, dict):
@@ -208,6 +215,8 @@ def parse_sse(events, saw_done=True):
         if content is not None and not isinstance(content, str):
             raise FormatError('模型流式响应结构无效')
         if content:
+            if prev_finish is not None:
+                raise FormatError('模型流式响应在结束标记后仍有异常内容')
             size += len(content.encode('utf-8'))
             if size > 256000:
                 raise FormatError('模型输出达到长度上限，请缩短问题或选区')
@@ -589,7 +598,7 @@ def walkthrough_response(graph, data, preview, report_key=''):
         guide_profile = data.get('guide_profile') or profile
         if not isinstance(guide_profile, str) or guide_profile not in MODELS:
             raise ValueError('导览模型标识无效')
-        bf, guide_doc = lookup_business_feature(graph, guide_profile, bf_id.strip(), return_guide=True)
+        bf, guide_doc = lookup_business_feature(graph, guide_profile, bf_id.strip(), return_guide=True, report_key=report_key)
         guide_id = guide_doc.get('guide_id', '')
     question = data.get('question', '')
     if bf is None and (not isinstance(question, str) or not 0 < len(question.strip()) <= 800):

@@ -9,6 +9,43 @@ function loadGuide(extra={}){
   return ctx;
 }
 
+function makeSteps(n=3){
+  return Array.from({length:n},(_,i)=>({
+    step_id:`step-0${i+1}`,role:'入口',title:`步骤${i+1}`,what:'w',why:'y',kind:'fact',
+    refs:[{key:'S1:L1',snapshot_id:'s1',file:'a.py',line:1}],terms:[],
+  }));
+}
+
+function makeGuideDoc(over={}){
+  return {
+    status:'complete',schema_version:'d3a-v3',prompt_version:'guide-v3',
+    snapshot_id:'s1',report_key:'demo',profile:'deepseek',model:'deepseek-v4-flash',
+    purpose:{summary:'离线项目说明',refs:[]},
+    modules:[{name:'核心',path:'src',summary:'s',files:['a.py'],entry_file:'a.py'}],
+    business_features:[
+      {feature_key:'bf_1',name:'字幕翻译',summary:'离线卡片',entry_files:['a.py'],keywords:[]},
+      {feature_key:'bf_2',name:'导出字幕',summary:'无缓存卡片',entry_files:['a.py'],keywords:[]},
+    ],
+    unknowns:[],
+    ...over,
+  };
+}
+
+function makeWalkDoc(fpHex,over={}){
+  const fp=(fpHex+'0'.repeat(64)).slice(0,64);
+  const ck='wt_'+fp.slice(0,16);
+  return {
+    status:'complete',schema_version:'d3a-v3',prompt_version:'walkthrough-v3',
+    snapshot_id:'s1',report_key:'demo',cache_key:ck,fingerprint:fp,
+    feature_key:'bf_1',feature_name:'字幕翻译',
+    profile:'deepseek',model:'deepseek-v4-flash',
+    request_target:{kind:'business_feature',business_feature_id:'bf_1',guide_profile:'deepseek',name:'字幕翻译'},
+    resolved_runs:[],steps:makeSteps(3),unknowns:[],
+    generated_at:'2026-12-25T01:00:00Z',
+    ...over,
+  };
+}
+
 function makeFakeDom(){
   const elements=new Map();
   function makeEl(tag='div'){
@@ -48,22 +85,52 @@ function makeFakeDom(){
   };
 }
 
-test('缓存按 snapshot_id 过滤，不同快照记录绝不混用',()=>{
+test('R3-M02：离线与在线统一校验 snapshot_id/status/版本/报告归属/模型/指纹/缓存键',()=>{
   const mod=loadGuide();
+  const okWt=makeWalkDoc('abcdef1234567890',{snapshot_id:'s-new',feature_key:'bf_ok'});
   const graph={
-    snapshot_id:'s-new',
+    snapshot_id:'s-new',report_key:'demo',
     guides:{
-      deepseek:{snapshot_id:'s-old',business_features:[{feature_key:'bf_old'}]},
-      openkodo:{snapshot_id:'s-new',business_features:[{feature_key:'bf_ok'}]},
+      deepseek:makeGuideDoc({snapshot_id:'s-old',profile:'deepseek'}),
+      openkodo:makeGuideDoc({snapshot_id:'s-new',profile:'openkodo',model:'glm-5.3',
+        business_features:[{feature_key:'bf_ok',name:'ok',summary:'s',entry_files:['a.py'],keywords:[]}]}),
     },
     walkthroughs:{
-      w1:{snapshot_id:'s-old',feature_key:'bf_ok',steps:[{}],generated_at:'2026-12-25T02:00:00Z'},
-      w2:{snapshot_id:'s-new',feature_key:'bf_ok',profile:'deepseek',steps:[{}],generated_at:'2026-12-25T01:00:00Z'},
+      [okWt.cache_key]:okWt,
     },
   };
   assert.deepEqual(Object.keys(mod.validCachedGuides(graph)),['openkodo']);
   assert.equal(mod.validCachedWalkthroughs(graph).length,1);
-  assert.equal(mod.findCachedWalkthrough(graph,'bf_ok','deepseek').key,'w2');
+  assert.equal(mod.findCachedWalkthrough(graph,'bf_ok','deepseek').key,okWt.cache_key);
+
+  // 逐项篡改 9 个字段，离线查找与在线匹配必须全部拒绝
+  const mutations=[
+    {snapshot_id:'s-other'},
+    {status:'incomplete'},
+    {status:'weird'},
+    {schema_version:'d3a-v2'},
+    {prompt_version:'walkthrough-v2'},
+    {report_key:'other-report'},
+    {model:'wrong-model'},
+    {profile:'openkodo'},
+    {fingerprint:'1111111111111111'.repeat(4)},
+    {fingerprint:'abcdef1234567890'},
+    {cache_key:'wt_0000000000000000'},
+  ];
+  for(const patch of mutations){
+    const badWt={...okWt,...patch};
+    const badGraph={...graph,walkthroughs:{[okWt.cache_key]:badWt}};
+    assert.equal(mod.findCachedWalkthrough(badGraph,'bf_ok','deepseek'),null,`离线未拦截篡改: ${JSON.stringify(patch)}`);
+    assert.equal(mod.isMatchingWalkthroughCache(badWt,{
+      cache_key:okWt.cache_key,schema_version:'d3a-v3',prompt_version:'walkthrough-v3',
+      report_key:'demo',fingerprint:okWt.fingerprint,
+    },{id:'deepseek',model:'deepseek-v4-flash'},'s-new',badGraph),false,`在线未拦截篡改: ${JSON.stringify(patch)}`);
+  }
+  // 导览同样拒绝异报告与旧版本
+  assert.deepEqual(Object.keys(mod.validCachedGuides({...graph,report_key:'other-report'})),[]);
+  assert.deepEqual(Object.keys(mod.validCachedGuides({
+    ...graph,guides:{openkodo:{...graph.guides.openkodo,schema_version:'d3a-v2'}},
+  })),[]);
 });
 
 test('方案 A 确认文案包含模型、文件数、字符数和上限提示',()=>{
@@ -87,7 +154,6 @@ test('恶意脚本与伪造跨快照引用被纯文本隔离且拦截跳转',()=
     show:(...args)=>jumps.push(['show',...args]),
   });
 
-  // 渲染含 XSS 字符串的导览与逐步讲解（全程走 textContent）
   const guideDoc={
     snapshot_id:'s1',model:'deepseek-v4-flash',
     purpose:{summary:'<script>alert(1)</script>',refs:[{key:'R1:L1',snapshot_id:'s1',file:'a.py',line:1}]},
@@ -122,7 +188,6 @@ test('恶意脚本与伪造跨快照引用被纯文本隔离且拦截跳转',()=
   const termBox=stepCard.children.find(c=>c.className==='wt-terms');
   assert.equal(termBox.children[0].children[0].textContent,'术语 · Tauri invoke');
 
-  // 点击有效引用允许跳转，点击跨快照非法引用必须阻止；空文件必须传递 line=null（不伪造 L1）
   assert.equal(mod.openGuideRef({snapshot_id:'other',file:'a.py',line:1}),false);
   assert.equal(mod.openGuideRef({snapshot_id:'s1',file:'not-exist.py',line:1}),false);
   assert.equal(mod.openGuideRef({snapshot_id:'s1',file:'a.py',line:1}),true);
@@ -138,30 +203,17 @@ test('恶意脚本与伪造跨快照引用被纯文本隔离且拦截跳转',()=
 test('离线模式不发网络请求，直接呈现已缓存导览与讲解，切到无缓存卡片必须清空旧讲解',async()=>{
   const dom=makeFakeDom();
   let fetched=0;
+  const wt1=makeWalkDoc('aaaaaaaaaaaaaaaa');
   const graph={
-    snapshot_id:'s1',sources:{'a.py':'x=1\n'},
-    guides:{deepseek:{
-      snapshot_id:'s1',profile:'deepseek',model:'deepseek-v4-flash',
-      purpose:{summary:'离线项目说明',refs:[]},modules:[],
-      business_features:[
-        {feature_key:'bf_1',name:'字幕翻译',summary:'离线卡片',entry_files:['a.py'],keywords:[]},
-        {feature_key:'bf_2',name:'导出字幕',summary:'无缓存卡片',entry_files:['a.py'],keywords:[]},
-      ],
-      unknowns:[],
-    }},
-    walkthroughs:{wt_1:{
-      snapshot_id:'s1',cache_key:'wt_1',feature_key:'bf_1',feature_name:'字幕翻译',
-      profile:'deepseek',model:'deepseek-v4-flash',resolved_runs:[],
-      steps:[{step_id:'step-01',role:'入口',title:'入口',what:'w',why:'y',kind:'fact',refs:[{key:'S1:L1',snapshot_id:'s1',file:'a.py',line:1}],terms:[]}],
-      unknowns:[],
-    }},
+    snapshot_id:'s1',report_key:'demo',sources:{'a.py':'x=1\n'},
+    guides:{deepseek:makeGuideDoc()},
+    walkthroughs:{[wt1.cache_key]:wt1},
   };
   const mod=loadGuide({...dom,online:false,g:graph,fetch:()=>{fetched++;throw Error('不应联网')}});
   await mod.initGuide();
   assert.equal(fetched,0);
   assert.equal(dom.$('aiGuideContent').hidden,false);
   assert.equal(dom.$('aiGuideCards').children.length,2);
-  // 点击缓存卡片离线直接展开讲解，零网络请求
   dom.$('aiGuideCards').children[0].onclick();
   assert.equal(fetched,0);
   assert.equal(dom.$('walkthroughPanel').hidden,false);
@@ -176,22 +228,28 @@ test('离线模式不发网络请求，直接呈现已缓存导览与讲解，�
   assert.equal(dom.$('walkthroughRegen').hidden,true);
 });
 
-test('在线竞态保护：取消确认零请求、切模型失效票据、慢响应不覆盖新卡片',async()=>{
+test('在线竞态保护 + R3-M04：在途未落盘回答切走后切回仍可保存，且不会错用其他回答令牌',async()=>{
   const dom=makeFakeDom();
   const calls=[];
   let resolveSlowAsk;
+  const wtSavedB=makeWalkDoc('bbbbbbbbbbbbbbbb',{
+    feature_key:'bf_b',feature_name:'功能 B',profile:'deepseek',model:'deepseek-v4-flash',cached:true,offline_exported:true,
+    request_target:{kind:'business_feature',business_feature_id:'bf_b',guide_profile:'deepseek',name:'功能 B'},
+  });
+  const wtUnsavedA=makeWalkDoc('aaaaaaaaaaaaaaaa',{
+    feature_key:'bf_a',feature_name:'功能 A',profile:'openkodo',model:'glm-5.3',
+    cached:false,offline_exported:false,save_token:'tok-unsaved-a',cache_warning:'仅存内存',
+    request_target:{kind:'business_feature',business_feature_id:'bf_a',guide_profile:'deepseek',name:'功能 A'},
+  });
   const graph={
-    snapshot_id:'s1',sources:{'a.py':'x=1\n'},
-    guides:{deepseek:{
-      snapshot_id:'s1',profile:'deepseek',model:'deepseek-v4-flash',
-      purpose:{summary:'demo',refs:[]},modules:[],
+    snapshot_id:'s1',report_key:'demo',sources:{'a.py':'x=1\n'},
+    guides:{deepseek:makeGuideDoc({
       business_features:[
         {feature_key:'bf_a',name:'功能 A',summary:'A',entry_files:['a.py'],keywords:[]},
         {feature_key:'bf_b',name:'功能 B',summary:'B',entry_files:['a.py'],keywords:[]},
       ],
-      unknowns:[],
-    }},
-    walkthroughs:{},
+    })},
+    walkthroughs:{[wtSavedB.cache_key]:wtSavedB},
   };
   const fakeFetch=(url,opts)=>{
     calls.push({url,body:opts?.body?JSON.parse(opts.body):null});
@@ -203,15 +261,21 @@ test('在线竞态保护：取消确认零请求、切模型失效票据、慢�
     }
     if(url==='preview'){
       const b=JSON.parse(opts.body);
+      const fp=b.business_feature_id==='bf_b'?'bbbbbbbbbbbbbbbb':'aaaaaaaaaaaaaaaa';
+      const fpFull=(fp+'0'.repeat(64)).slice(0,64);
       return Promise.resolve(new Response(JSON.stringify({
         status:'preview',stamp:'st-'+b.business_feature_id+'-'+b.profile,
-        cache_key:'ck-'+b.business_feature_id+'-'+b.profile,
+        cache_key:'wt_'+fpFull.slice(0,16),fingerprint:fpFull,
+        schema_version:'d3a-v3',prompt_version:'walkthrough-v3',report_key:'demo',
         content:JSON.stringify({mode:'walkthrough'}),
         summary:{model:b.profile,files:2,characters:500,max_model_calls:2},
       }),{status:200}));
     }
     if(url==='ask'){
       return new Promise(r=>{resolveSlowAsk=r});
+    }
+    if(url==='save'){
+      return Promise.resolve(new Response(JSON.stringify({saved:true,cached:true,offline_exported:true}),{status:200}));
     }
     throw Error('unexpected '+url);
   };
@@ -221,40 +285,54 @@ test('在线竞态保护：取消确认零请求、切模型失效票据、慢�
   });
   await mod.initGuide();
 
-  // 1. 点击卡片 A 预览后取消，不应触发 /ask
+  // 1. 取消确认零请求
   await dom.$('aiGuideCards').children[0].onclick();
   assert.equal(dom.$('walkthroughConfirm').hidden,false);
   dom.$('walkthroughCancel').onclick();
   assert.equal(dom.$('walkthroughConfirm').hidden,true);
   assert.equal(calls.filter(c=>c.url==='ask').length,0);
 
-  // 2. 再次点击卡片 A 预览，然后切换模型，原确认条必须失效
+  // 2. 切模型失效票据
   await dom.$('aiGuideCards').children[0].onclick();
-  assert.equal(dom.$('walkthroughConfirm').hidden,false);
   dom.$('aiGuideModel').value='openkodo';
   dom.$('aiGuideModel').onchange();
   assert.equal(dom.$('walkthroughConfirm').hidden,true);
 
-  // 3. 点卡片 A 预览并连点两次确认，只能发 1 次 /ask；请求期间切点卡片 B，A 迟到返回只写缓存不覆盖 B
+  // 3. 发起功能 A 讲解，在途期间切到已保存的功能 B；A 返回 cached=false+save_token 后不覆盖 B 且此时保存按钮隐藏
   await dom.$('aiGuideCards').children[0].onclick();
   const pAsk1=dom.$('walkthroughApprove').onclick();
   const pAsk2=dom.$('walkthroughApprove').onclick();
   assert.equal(calls.filter(c=>c.url==='ask').length,1);
 
-  await dom.$('aiGuideCards').children[1].onclick();
+  const pillB=dom.$('walkthroughSaved').children.find(b=>b.textContent.includes('功能 B'));
+  pillB.onclick();
   assert.match(dom.$('walkthroughTitle').textContent,/功能 B/);
 
-  resolveSlowAsk(new Response(JSON.stringify({
-    status:'complete',snapshot_id:'s1',cache_key:'ck-bf_a-openkodo',
-    feature_key:'bf_a',feature_name:'功能 A',profile:'openkodo',model:'glm-5.3',
-    resolved_runs:[],steps:[{step_id:'step-01',role:'入口',title:'A步骤',what:'w',why:'y',kind:'fact',refs:[],terms:[]}],
-    unknowns:[],
-  }),{status:200}));
+  resolveSlowAsk(new Response(JSON.stringify(wtUnsavedA),{status:200}));
   await Promise.all([pAsk1,pAsk2]);
 
-  // A 已入缓存，但当前面板标题仍保持功能 B 不被覆盖
-  assert.ok(graph.walkthroughs['ck-bf_a-openkodo']);
+  // 当前仍在功能 B，不覆盖 B 且不显示 A 的保存按钮（防错提令牌）
+  assert.ok(graph.walkthroughs[wtUnsavedA.cache_key]);
   assert.match(dom.$('walkthroughTitle').textContent,/功能 B/);
+  assert.equal(dom.$('aiGuideSavePending').hidden,true);
+
+  // R3-M04 场景一：再切回功能 A 的胶囊，保存按钮必须出现；切回 B 又必须隐藏；切回 A 点击保存才提交 tok-unsaved-a
+  const pillA=dom.$('walkthroughSaved').children.find(b=>b.textContent.includes('功能 A'));
+  assert.match(pillA.textContent,/未落盘/);
+  pillA.onclick();
+  assert.equal(dom.$('aiGuideSavePending').hidden,false);
+
+  const pillB2=dom.$('walkthroughSaved').children.find(b=>b.textContent.includes('功能 B'));
+  pillB2.onclick();
+  assert.equal(dom.$('aiGuideSavePending').hidden,true);
+
+  const pillA2=dom.$('walkthroughSaved').children.find(b=>b.textContent.includes('功能 A'));
+  pillA2.onclick();
+  assert.equal(dom.$('aiGuideSavePending').hidden,false);
+  await dom.$('aiGuideSavePending').onclick();
+  const saveCall=calls.find(c=>c.url==='save');
+  assert.deepEqual(saveCall.body,{save_token:'tok-unsaved-a',snapshot_id:'s1'});
+  assert.equal(dom.$('aiGuideSavePending').hidden,true);
 });
 
 test('H-03 延迟预览竞态：在途预览未返回时改问题、切模型或新增运行，旧响应一律作废',async()=>{
@@ -262,7 +340,7 @@ test('H-03 延迟预览竞态：在途预览未返回时改问题、切模型或
   const calls=[];
   let resolveSlowPreview;
   const graph={
-    snapshot_id:'s1',sources:{'a.py':'x=1\n'},runs:[{snapshot_id:'s1',run_id:'r1',scenario_id:'r1/1',status:'passed'}],
+    snapshot_id:'s1',report_key:'demo',sources:{'a.py':'x=1\n'},runs:[{snapshot_id:'s1',run_id:'r1',scenario_id:'r1/1',status:'passed'}],
     guides:{},walkthroughs:{},
   };
   const fakeFetch=(url,opts)=>{
@@ -281,7 +359,6 @@ test('H-03 延迟预览竞态：在途预览未返回时改问题、切模型或
   const mod=loadGuide({...dom,online:true,g:graph,fetch:fakeFetch,readReply:async res=>JSON.parse(await res.text())});
   await mod.initGuide();
 
-  // 1. 选 DeepSeek 输入 Q1 发起在途预览；返回前改 Q2 并切到 openkodo
   dom.$('question').value='Q1';
   const pPrev1=dom.$('findWalkthrough').onclick();
   dom.$('question').value='Q2';
@@ -289,7 +366,7 @@ test('H-03 延迟预览竞态：在途预览未返回时改问题、切模型或
   dom.$('aiGuideModel').value='openkodo';
   dom.$('aiGuideModel').onchange();
   resolveSlowPreview(new Response(JSON.stringify({
-    status:'preview',stamp:'st-old',cache_key:'ck-old',content:JSON.stringify({mode:'walkthrough'}),
+    status:'preview',stamp:'st-old',cache_key:'wt_1111111111111111',content:JSON.stringify({mode:'walkthrough'}),
     summary:{model:'deepseek-v4-flash',files:1,characters:100,max_model_calls:2},
   }),{status:200}));
   await pPrev1;
@@ -297,13 +374,12 @@ test('H-03 延迟预览竞态：在途预览未返回时改问题、切模型或
   await dom.$('walkthroughApprove').onclick();
   assert.equal(calls.filter(c=>c.url==='ask').length,0);
 
-  // 2. 在途预览期间 /check 新增运行记录，旧预览返回后也不得弹出确认条
   dom.$('question').value='Q2';
   const pPrev2=dom.$('findWalkthrough').onclick();
   graph.runs.push({snapshot_id:'s1',run_id:'r2',scenario_id:'r2/1',status:'passed'});
   for(const obs of dom.observers) obs.trigger();
   resolveSlowPreview(new Response(JSON.stringify({
-    status:'preview',stamp:'st-old-run',cache_key:'ck-old-run',content:JSON.stringify({mode:'walkthrough'}),
+    status:'preview',stamp:'st-old-run',cache_key:'wt_2222222222222222',content:JSON.stringify({mode:'walkthrough'}),
     summary:{model:'glm-5.3',files:1,characters:100,max_model_calls:2},
   }),{status:200}));
   await pPrev2;
@@ -311,33 +387,31 @@ test('H-03 延迟预览竞态：在途预览未返回时改问题、切模型或
   assert.equal(calls.filter(c=>c.url==='ask').length,0);
 });
 
-test('H-04 + M-01 + M-02：缓存校验版本归属、内存未落盘走 /save、重新讲解恢复原始目标与导览模型',async()=>{
+test('H-04 + M-01 + M-02：跨模型重讲恢复原始目标与导览模型，自由问题恢复原始提问',async()=>{
   const dom=makeFakeDom();
   const calls=[];
+  const wtGlm=makeWalkDoc('cccccccccccccccc',{
+    feature_key:'bf_glm',feature_name:'GLM生成的展示名',profile:'openkodo',model:'glm-5.3',
+    request_target:{kind:'business_feature',business_feature_id:'bf_glm',guide_profile:'openkodo',name:'GLM卡片'},
+  });
+  const wtQ=makeWalkDoc('dddddddddddddddd',{
+    feature_key:'q_123',feature_name:'模型改写后的标题',profile:'deepseek',model:'deepseek-v4-flash',
+    request_target:{kind:'question',question:'为什么 -H 报错？'},
+  });
+  const wtNew=makeWalkDoc('eeeeeeeeeeeeeeee',{
+    feature_key:'bf_glm',feature_name:'GLM卡片',profile:'deepseek',model:'deepseek-v4-flash',
+    cached:false,offline_exported:false,save_token:'tok-mem-1',cache_warning:'仅存内存',
+    request_target:{kind:'business_feature',business_feature_id:'bf_glm',guide_profile:'openkodo',name:'GLM卡片'},
+  });
   const graph={
-    snapshot_id:'s1',sources:{'a.py':'x=1\n'},runs:[],
+    snapshot_id:'s1',report_key:'demo',sources:{'a.py':'x=1\n'},runs:[],
     guides:{
-      deepseek:{snapshot_id:'s1',profile:'deepseek',model:'deepseek-v4-flash',purpose:{summary:'d',refs:[]},modules:[],
-        business_features:[{feature_key:'bf_ds',name:'DS卡片',summary:'s',entry_files:['a.py'],keywords:[]}],unknowns:[]},
-      openkodo:{snapshot_id:'s1',profile:'openkodo',model:'glm-5.3',purpose:{summary:'g',refs:[]},modules:[],
-        business_features:[{feature_key:'bf_glm',name:'GLM卡片',summary:'s',entry_files:['a.py'],keywords:[]}],unknowns:[]},
+      deepseek:makeGuideDoc({profile:'deepseek',model:'deepseek-v4-flash',
+        business_features:[{feature_key:'bf_ds',name:'DS卡片',summary:'s',entry_files:['a.py'],keywords:[]}]}),
+      openkodo:makeGuideDoc({profile:'openkodo',model:'glm-5.3',
+        business_features:[{feature_key:'bf_glm',name:'GLM卡片',summary:'s',entry_files:['a.py'],keywords:[]}]}),
     },
-    walkthroughs:{
-      wt_glm_bf:{
-        snapshot_id:'s1',report_key:'demo',schema_version:'d3a-v2',prompt_version:'walkthrough-v2',
-        cache_key:'wt_glm_bf',feature_key:'bf_glm',feature_name:'GLM生成的展示名',
-        profile:'openkodo',model:'glm-5.3',fingerprint:'fp-glm',
-        request_target:{kind:'business_feature',business_feature_id:'bf_glm',guide_profile:'openkodo',name:'GLM卡片'},
-        resolved_runs:[],steps:[{step_id:'step-01',role:'入口',title:'s',what:'w',why:'y',kind:'fact',refs:[],terms:[]}],unknowns:[],
-      },
-      wt_q:{
-        snapshot_id:'s1',report_key:'demo',schema_version:'d3a-v2',prompt_version:'walkthrough-v2',
-        cache_key:'wt_q',feature_key:'q_123',feature_name:'模型改写后的标题',
-        profile:'deepseek',model:'deepseek-v4-flash',fingerprint:'fp-q',
-        request_target:{kind:'question',question:'为什么 -H 报错？'},
-        resolved_runs:[],steps:[{step_id:'step-01',role:'入口',title:'s',what:'w',why:'y',kind:'fact',refs:[],terms:[]}],unknowns:[],
-      },
-    },
+    walkthroughs:{[wtGlm.cache_key]:wtGlm,[wtQ.cache_key]:wtQ},
   };
   const fakeFetch=(url,opts)=>{
     const body=opts?.body?JSON.parse(opts.body):null;
@@ -350,18 +424,13 @@ test('H-04 + M-01 + M-02：缓存校验版本归属、内存未落盘走 /save�
     }
     if(url==='preview'){
       return Promise.resolve(new Response(JSON.stringify({
-        status:'preview',stamp:'st-regen',cache_key:'wt_new',schema_version:'d3a-v2',prompt_version:'walkthrough-v2',
-        report_key:'demo',fingerprint:'fp-new',content:JSON.stringify({mode:'walkthrough'}),
+        status:'preview',stamp:'st-regen',cache_key:wtNew.cache_key,schema_version:'d3a-v3',prompt_version:'walkthrough-v3',
+        report_key:'demo',fingerprint:wtNew.fingerprint,content:JSON.stringify({mode:'walkthrough'}),
         summary:{model:'deepseek-v4-flash',files:1,characters:200,max_model_calls:2},
       }),{status:200}));
     }
     if(url==='ask'){
-      return Promise.resolve(new Response(JSON.stringify({
-        status:'complete',snapshot_id:'s1',cache_key:'wt_new',feature_key:'bf_glm',feature_name:'GLM卡片',
-        profile:'deepseek',model:'deepseek-v4-flash',cached:false,offline_exported:false,save_token:'tok-mem-1',
-        cache_warning:'仅存内存',resolved_runs:[],
-        steps:[{step_id:'step-01',role:'入口',title:'s',what:'w',why:'y',kind:'fact',refs:[],terms:[]}],unknowns:[],
-      }),{status:200}));
+      return Promise.resolve(new Response(JSON.stringify(wtNew),{status:200}));
     }
     if(url==='save'){
       return Promise.resolve(new Response(JSON.stringify({saved:true,cached:true,offline_exported:true}),{status:200}));
@@ -371,15 +440,6 @@ test('H-04 + M-01 + M-02：缓存校验版本归属、内存未落盘走 /save�
   const mod=loadGuide({...dom,online:true,g:graph,fetch:fakeFetch,readReply:async res=>JSON.parse(await res.text())});
   await mod.initGuide();
 
-  // H-04: 缓存命中校验拒绝版本/报告/模型不匹配
-  assert.equal(mod.isMatchingWalkthroughCache(graph.walkthroughs.wt_q,
-    {cache_key:'wt_q',schema_version:'d3a-v2',prompt_version:'walkthrough-v2',report_key:'other-report',fingerprint:'fp-q'},
-    {id:'deepseek',model:'deepseek-v4-flash'},'s1'),false);
-  assert.equal(mod.isMatchingWalkthroughCache(graph.walkthroughs.wt_q,
-    {cache_key:'wt_q',schema_version:'d3a-v2',prompt_version:'walkthrough-v2',report_key:'demo',fingerprint:'fp-q'},
-    {id:'deepseek',model:'deepseek-v4-flash'},'s1'),true);
-
-  // M-02: 在 DeepSeek 导览下点击 GLM 已保存卡片并点“重新讲解”，必须保留原 guide_profile='openkodo' 与 business_feature_id='bf_glm'
   const pills=dom.$('walkthroughSaved').children;
   const glmPill=pills.find(p=>p.textContent.includes('GLM生成的展示名'));
   glmPill.onclick();
@@ -389,7 +449,6 @@ test('H-04 + M-01 + M-02：缓存校验版本归属、内存未落盘走 /save�
   assert.equal(prevCall1.body.guide_profile,'openkodo');
   assert.equal(prevCall1.body.business_feature_id,'bf_glm');
 
-  // M-01: 确认生成返回 cached=false + save_token -> 显示保存按钮、隐藏重导出按钮；点击保存调用 /save（不重复 /ask）
   await dom.$('walkthroughApprove').onclick();
   assert.equal(dom.$('aiGuideSavePending').hidden,false);
   assert.equal(dom.$('aiGuideReexport').hidden,true);
@@ -399,10 +458,44 @@ test('H-04 + M-01 + M-02：缓存校验版本归属、内存未落盘走 /save�
   assert.equal(dom.$('aiGuideSavePending').hidden,true);
   assert.equal(calls.filter(c=>c.url==='ask').length,1);
 
-  // M-02: 点击已保存自由问题卡片并重新讲解，必须恢复原始问题“为什么 -H 报错？”而非模型改写标题
   const qPill=dom.$('walkthroughSaved').children.find(p=>p.textContent.includes('模型改写后的标题'));
   qPill.onclick();
   await dom.$('walkthroughRegen').onclick();
   const prevCall2=calls.filter(c=>c.url==='preview').at(-1);
   assert.equal(prevCall2.body.question,'为什么 -H 报错？');
+});
+
+test('R4-M02：保存回答期间切换到另一份讲解时，旧保存响应不得污染当前状态栏',async()=>{
+  const dom=makeFakeDom();
+  let resolveSave;
+  const wtUnsaved=makeWalkDoc('aaaaaaaaaaaaaaaa',{
+    feature_key:'bf_1',feature_name:'未落盘A',cached:false,offline_exported:false,
+    save_token:'tok-slow',cache_warning:'仅存内存',
+  });
+  const wtOther=makeWalkDoc('bbbbbbbbbbbbbbbb',{
+    feature_key:'bf_2',feature_name:'已落盘B',
+  });
+  const graph={
+    snapshot_id:'s1',report_key:'demo',sources:{'a.py':'x=1\n'},runs:[],
+    guides:{deepseek:makeGuideDoc()},
+    walkthroughs:{[wtUnsaved.cache_key]:wtUnsaved,[wtOther.cache_key]:wtOther},
+  };
+  const fakeFetch=url=>{
+    if(url==='/models'){
+      return Promise.resolve(new Response(JSON.stringify([{id:'deepseek',model:'deepseek-v4-flash',configured:true}]),{status:200}));
+    }
+    if(url==='save') return new Promise(r=>{resolveSave=r});
+    throw Error('unexpected '+url);
+  };
+  const mod=loadGuide({...dom,online:true,g:graph,fetch:fakeFetch,readReply:async res=>JSON.parse(await res.text())});
+  await mod.initGuide();
+  const pills=dom.$('walkthroughSaved').children;
+  pills.find(p=>p.textContent.includes('未落盘A')).onclick();
+  const saving=dom.$('aiGuideSavePending').onclick();
+  pills.find(p=>p.textContent.includes('已落盘B')).onclick();
+  assert.equal(dom.$('walkthroughState').textContent,'');
+  resolveSave(new Response(JSON.stringify({saved:true,cached:true,offline_exported:true}),{status:200}));
+  await saving;
+  assert.equal(dom.$('walkthroughState').textContent,'');
+  assert.equal(wtUnsaved.cached,true);
 });

@@ -1,10 +1,12 @@
 """D3-A 项目导览与逐步讲解自动化测试，覆盖检索有效性、防泄题、凭据与并发缓存边界。"""
 from copy import deepcopy
+from hashlib import sha256
 from http.client import HTTPConnection
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Barrier, Event, Thread
 import unittest
 from unittest.mock import patch
 
@@ -124,7 +126,7 @@ class RealReportRetrievalTests(unittest.TestCase):
                           'crates/subcast-core/src/ops.rs', 'crates/subcast-core/src/translate.rs'):
             self.assertIn(must_have, cat_values)
 
-        # H-07: 常见自然语言同义问法（含“整期”“批量”）均须命中主流程 translateEpisode、引擎分支与 Rust 桥接
+        # H-07 + R3-M07: 14 种自然语言同义问法（含“整期”“整集”“批量”“汉语”“英译中”）均须命中主流程与 Rust 桥接
         for q in (
             '英语字幕怎么变成中文的？',
             '字幕翻译',
@@ -132,6 +134,14 @@ class RealReportRetrievalTests(unittest.TestCase):
             '整期字幕怎么翻译？',
             '一整期播客的字幕是怎么翻译的？',
             '批量翻译',
+            '整集字幕怎么翻成中文？',
+            '播客英文字幕怎么批量翻成中文？',
+            '我想把整个节目的字幕译成中文',
+            '如何把一整集英文播客转成中文字幕？',
+            '一键翻译整集字幕是怎么实现的？',
+            '怎么把英文字幕变成汉语？',
+            '整集英文字幕怎么转成汉语？',
+            '英译中怎么做的？',
         ):
             wp = guide.WalkthroughPlan(sub, 'deepseek', 'deepseek-v4-flash', 'subcast').build(question=q)
             self.assertLessEqual(len(wp.text()), guide.WALKTHROUGH_MAX_CHARS)
@@ -298,6 +308,39 @@ class RealReportRetrievalTests(unittest.TestCase):
         # step-03 普通测试调用绝不进入 condition_refs
         self.assertEqual(v_cg['steps'][2]['condition_refs'], [])
 
+        # R3-H02: 真实 Click CliRunner 装饰器调用点（testing.py:485 caller_id=399:5 != node_id=486:9）不得错配为 primary_site_id
+        wp_cli = guide.WalkthroughPlan(cg, 'deepseek', 'deepseek-v4-flash', 'c-greet').build(question='CliRunner')
+        c_dec485 = next((k for k, v in wp_cli.refs.items() if v.get('site_id') == 'src/click/testing.py:485:10-485:33'), None)
+        self.assertIsNotNone(c_dec485)
+        v_cli = guide.verify_walkthrough(wp_cli, {
+            'feature_name': 'CliRunner', 'overview': '测试装饰器调用点归属',
+            'steps': [{'role': '核心处理', 'title': f'步骤{i}', 'what': '装饰器求值', 'why': '入口',
+                       'kind': 'fact', 'primary_ref': c_dec485, 'refs': [c_dec485], 'terms': []} for i in range(3)],
+        }, reader.FormatError)
+        self.assertEqual(v_cli['steps'][0]['node_id'], 'src/click/testing.py:486:9')
+        self.assertIsNone(v_cli['steps'][0]['primary_site_id'])
+        self.assertIsNone(v_cli['steps'][0]['site_id'])
+        self.assertEqual(v_cli['steps'][0]['related_site_ids'], ['src/click/testing.py:485:10-485:33'])
+
+        # R4-H02: 模块级无所属节点调用（_compat.py:13）不得充当 primary_site_id
+        wp_compat = guide.WalkthroughPlan(cg, 'deepseek', 'deepseek-v4-flash', 'c-greet').build(question='平台兼容性')
+        c_mod = next((k for k, v in wp_compat.refs.items() if v.get('site_id') == 'src/click/_compat.py:13:10-13:43'), None)
+        self.assertIsNotNone(c_mod)
+        v_mod = guide.verify_walkthrough(wp_compat, {
+            'feature_name': '平台兼容', 'overview': '测试模块级调用归属',
+            'steps': [{'role': '核心处理', 'title': f'步骤{i}', 'what': '模块初始化', 'why': '入口',
+                       'kind': 'fact', 'primary_ref': c_mod, 'refs': [c_mod], 'terms': []} for i in range(3)],
+        }, reader.FormatError)
+        self.assertIsNone(v_mod['steps'][0]['primary_site_id'])
+        self.assertEqual(v_mod['steps'][0]['related_site_ids'], ['src/click/_compat.py:13:10-13:43'])
+
+        # R3-M01: 提示词中不得出现任何与真实 Click/SubCast 计划相交的具体短编号示例
+        for plan_refs in (set(wp_sub.refs), set(wp_cg.refs)):
+            for inst in (guide.GUIDE_SYSTEM, guide.WALKTHROUGH_SYSTEM):
+                found_concrete = set(re.findall(r'\b(?:[SRM]\d+:L\d+|[ABC]#\d+|C\d+)\b', inst))
+                self.assertEqual(found_concrete, set(), f'提示词含具体短编号示例: {found_concrete}')
+                self.assertEqual(found_concrete & plan_refs, set())
+
     def test_d3a_11_small_and_legacy_reports(self):
         for name in ('appdirs', 'six', 'b-cache'):
             g = load_real_report(name)
@@ -411,7 +454,7 @@ class GuideVerificationAndSecurityTests(unittest.TestCase):
                 {
                     'role': '关键判断',
                     'title': '判断开关后进入翻译',
-                    'what': '检查 flag 为真时调用 run_translate。',
+                    'what': '运行时 flag 为真，因此调用 run_translate。',
                     'why': '由 handle_request 入口触发。',
                     'terms': [{'term': '回调', 'meaning': '结合源码说明的术语'}],
                     'kind': 'fact',
@@ -453,7 +496,7 @@ class GuideVerificationAndSecurityTests(unittest.TestCase):
         self.assertEqual(step_call['related_site_ids'], [])
 
     def test_h01_system_prompt_anti_leakage(self):
-        """H-01: 实际传给 complete() 的系统提示词（含重试提示）不得包含验收仓库答案。"""
+        """H-01 + R3-M01: 实际传给 complete() 的系统提示词（含重试提示）不得包含验收仓库答案或具体短编号示例。"""
         seen_instructions = []
         self.complete.side_effect = lambda prov, msg, inst: (seen_instructions.append(inst), {'bad': True})[1]
         gprev = reader.respond(self.g, dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek'), True, report_key='demo')
@@ -463,15 +506,18 @@ class GuideVerificationAndSecurityTests(unittest.TestCase):
         with self.assertRaises(reader.FormatError):
             reader.respond(self.g, dict(snapshot_id=self.g['snapshot_id'], mode='walkthrough', profile='deepseek', question='翻译', stamp=wprev['stamp']), False, report_key='demo')
         self.assertEqual(len(seen_instructions), 4)
-        forbidden = ('decorators.py', '562', '563', '564', 'A#774', 'A#775', 'show_help', 'value 为假', 'translateEpisode', 'translate_texts')
+        forbidden = ('decorators.py', '562', '563', '564', 'A#774', 'A#775', 'show_help', 'value 为假',
+                     'translateEpisode', 'translate_texts', 'S1:L401', 'S1:L409')
+        concrete_ref_re = re.compile(r'\b(?:[SRM]\d+:L\d+|[ABC]#\d+|[FNEC]\d+)\b')
         for inst in seen_instructions:
             for tok in forbidden:
                 self.assertNotIn(tok, inst, f'系统提示词泄露了验收仓库信息: {tok}')
-        self.assertEqual(guide.GUIDE_PROMPT_VERSION, 'guide-v2')
-        self.assertEqual(guide.WALKTHROUGH_PROMPT_VERSION, 'walkthrough-v2')
+            self.assertEqual(concrete_ref_re.findall(inst), [], f'提示词含具体短编号: {concrete_ref_re.findall(inst)}')
+        self.assertEqual(guide.GUIDE_PROMPT_VERSION, 'guide-v3')
+        self.assertEqual(guide.WALKTHROUGH_PROMPT_VERSION, 'walkthrough-v3')
 
     def test_h02_full_redaction_multiline_json_and_free_question(self):
-        """H-02: 多行私钥块（保持行号）、JSON 带引号密钥、自由问题与元数据全部统一脱敏。"""
+        """H-02 + R3-H01: 多行私钥、跨行 Bearer（保持行号）、带前缀凭证、短密钥、JSON、自由问题与运行元数据全脱敏。"""
         g = deepcopy(self.g)
         g['sources']['README.md'] = (
             '# Demo\n'
@@ -484,21 +530,26 @@ class GuideVerificationAndSecurityTests(unittest.TestCase):
         g['sources']['package.json'] = '{\n  "name": "demo",\n  "api_key": "jsonsecretvalue987654"\n}\n'
         g['sources']['src/app.py'] = (
             'def handle_request(flag):\n'
+            '    """Bearer\n'
+            'abcdefghijklmnopqrst\n'
             '    """\n'
-            '-----BEGIN PRIVATE KEY-----\n'
-            'BODYSECRET1234567890\n'
-            '-----END PRIVATE KEY-----\n'
-            '    """\n'
+            '    OPENAI_API_KEY="prefixedsecret123456"\n'
+            '    api_key="short12"\n'
+            '    DEEPSEEK_API_KEY=unquotedsecret123\n'
             '    cfg = {"api_key": "inlinejsonsecret999"}\n'
             '    if flag:\n'
             '        return run_translate("hello")\n'
             '    return "skip"\n'
         )
-        g['nodes'][0]['end'] = 10
+        g['nodes'][0]['end'] = 11
         g['runs'][0]['example'] = LabelOnly('携带 sk-runlabelsecret1234567890 的运行')
+        g['runs'][0]['test_id'] = 'tests/test_sk-runtestidsecret123456.py::test_translate'
         g['guides'] = {
             'deepseek': {
+                'status': 'complete', 'schema_version': guide.SCHEMA_VERSION,
+                'prompt_version': guide.GUIDE_PROMPT_VERSION, 'report_key': 'demo',
                 'snapshot_id': g['snapshot_id'], 'guide_id': 'g1', 'profile': 'deepseek', 'model': 'deepseek-v4-flash',
+                'modules': [{'name': '核心', 'path': 'src', 'summary': 'ok', 'files': ['src/app.py'], 'entry_file': 'src/app.py'}],
                 'business_features': [{
                     'feature_key': 'bf_sec', 'name': '翻译功能', 'summary': '包含 sk-cardsummarysecret123456 的卡片摘要',
                     'keywords': ['翻译'], 'entry_files': ['src/app.py'], 'entry_symbol': 'handle_request',
@@ -514,20 +565,30 @@ class GuideVerificationAndSecurityTests(unittest.TestCase):
         self.assertIn('R1:L6', gp.payload['readme']['lines'])
         self.assertIn('第六行正常项目说明', gp.payload['readme']['lines']['R1:L6'])
 
-        # 2. Walkthrough 自由问题（含紧邻中文的 sk-...）与源内多行私钥、JSON 键值、运行标签全脱敏，且第 8 行仍是 if flag:
+        # 2. 跨行 Bearer 与多行私钥严格保持源码行数，原第 9 行 if flag: 仍精确对应 :L9；全大写常量不误脱敏
+        self.assertEqual(guide.redact_sensitive('password = DEFAULT_PASSWORD\n'), 'password = DEFAULT_PASSWORD\n')
+        self.assertEqual(len(guide.source_lines(g, 'src/app.py', redact=False)),
+                         len(guide.source_lines(g, 'src/app.py', redact=True)))
         wprev = reader.respond(g, dict(
             snapshot_id=g['snapshot_id'], mode='walkthrough', profile='deepseek',
             question='我的sk-freequestionsecret12345为什么触发"api_key":"qjsonsecret12345"报错？',
         ), True, report_key='demo')
         wt = wprev['content']
-        for raw_sec in ('BODYSECRET1234567890', 'inlinejsonsecret999', 'sk-freequestionsecret12345', 'qjsonsecret12345', 'sk-runlabelsecret1234567890'):
+        all_secrets = (
+            'abcdefghijklmnopqrst', 'prefixedsecret123456', 'short12', 'unquotedsecret123',
+            'inlinejsonsecret999', 'sk-freequestionsecret12345', 'qjsonsecret12345',
+            'sk-runlabelsecret1234567890', 'sk-runtestidsecret123456',
+        )
+        for raw_sec in all_secrets:
             self.assertNotIn(raw_sec, wt)
+        # resolved_runs.test_id 也已脱敏
+        self.assertNotIn('sk-runtestidsecret123456', json.dumps(wprev['resolved_runs'], ensure_ascii=False))
         parsed = json.loads(wt)
         app_part = next(p for p in parsed['sources'].values() if p['file'] == 'src/app.py')
-        l8_key = next(k for k in app_part['lines'] if k.endswith(':L8'))
-        self.assertIn('if flag:', app_part['lines'][l8_key])
+        l9_key = next(k for k in app_part['lines'] if k.endswith(':L9'))
+        self.assertIn('if flag:', app_part['lines'][l9_key])
 
-        # 3. 业务卡片摘要脱敏，且 preview 与实际发给 complete() 的载荷完全一致
+        # 3. 首次请求与格式重试请求均完全脱敏且与 preview 内容一致
         sent = []
         self.complete.side_effect = lambda prov, msg, inst: (sent.append(msg), {'steps': []})[1]
         bprev = reader.respond(g, dict(
@@ -540,22 +601,36 @@ class GuideVerificationAndSecurityTests(unittest.TestCase):
                 snapshot_id=g['snapshot_id'], mode='walkthrough', profile='deepseek',
                 guide_profile='deepseek', business_feature_id='bf_sec', stamp=bprev['stamp'],
             ), False, report_key='demo')
-        self.assertEqual(sent[0], bprev['content'])
+        self.assertEqual(len(sent), 2)
+        for msg in sent:
+            self.assertEqual(msg, bprev['content'])
+            for raw_sec in ('prefixedsecret123456', 'short12', 'unquotedsecret123', 'sk-cardsummarysecret123456'):
+                self.assertNotIn(raw_sec, msg)
 
     def test_h04_card_regeneration_changes_cache_key(self):
-        """H-04: 同一业务卡片重新生成后摘要变化，缓存键必须改变。"""
+        """H-04 + R3-M02: 同一业务卡片重新生成后摘要变化，缓存键必须改变；旧版或异报告导览查回被拒绝。"""
         g = deepcopy(self.g)
         bf_base = {
             'feature_key': 'bf_same', 'name': '翻译', 'summary': '旧版摘要：仅支持单句',
             'keywords': ['翻译'], 'entry_files': ['src/app.py'], 'entry_symbol': 'handle_request',
             'anchor': {'snapshot_id': g['snapshot_id'], 'file': 'src/app.py', 'line': 1, 'node': 'src/app.py:1:1', 'anchor_level': 'symbol'},
         }
-        g['guides'] = {'deepseek': {'snapshot_id': g['snapshot_id'], 'guide_id': 'g1', 'profile': 'deepseek', 'business_features': [bf_base]}}
+        g['guides'] = {'deepseek': {
+            'status': 'complete', 'schema_version': guide.SCHEMA_VERSION,
+            'prompt_version': guide.GUIDE_PROMPT_VERSION, 'report_key': 'demo',
+            'snapshot_id': g['snapshot_id'], 'guide_id': 'g1', 'profile': 'deepseek', 'business_features': [bf_base],
+        }}
         p1 = reader.respond(g, dict(snapshot_id=g['snapshot_id'], mode='walkthrough', profile='deepseek', guide_profile='deepseek', business_feature_id='bf_same'), True, report_key='demo')
         g['guides']['deepseek']['business_features'][0]['summary'] = '新版摘要：支持整期批量翻译与记忆回填'
         p2 = reader.respond(g, dict(snapshot_id=g['snapshot_id'], mode='walkthrough', profile='deepseek', guide_profile='deepseek', business_feature_id='bf_same'), True, report_key='demo')
         self.assertNotEqual(p1['cache_key'], p2['cache_key'])
         self.assertNotEqual(p1['fingerprint'], p2['fingerprint'])
+        # R3-M02: 异报告或旧版本导览查回业务卡片必须拒绝
+        with self.assertRaisesRegex(ValueError, '版本不匹配|过期'):
+            guide.lookup_business_feature(g, 'deepseek', 'bf_same', report_key='other-report')
+        g['guides']['deepseek']['schema_version'] = 'd3a-v1'
+        with self.assertRaisesRegex(ValueError, '版本不匹配|过期'):
+            guide.lookup_business_feature(g, 'deepseek', 'bf_same', report_key='demo')
 
     def test_h06_m04_m05_map_contract_structure_and_event_mismatch(self):
         """H-06 + M-04 + M-05: 地图契约一致性、3-7步/0模块/类型错误校验、变量与事件类型偏差降级。"""
@@ -626,15 +701,51 @@ class GuideVerificationAndSecurityTests(unittest.TestCase):
         with self.assertRaises(reader.FormatError):
             guide.verify_walkthrough(wp, {'steps': [{'title': 'x', 'what': 'w', 'why': 'y', 'refs': [app_l2], 'terms': 123}]}, reader.FormatError)
 
-        # 2c. 源码字面量（非运行时变量声称）不应被误降级
-        lit_res = guide.verify_walkthrough(wp, {
+        # 2c. 源码字面量与静态条件说明（如“若 flag 为真”）不应误降级；标题/数字变量取值/中文紧邻事件/长区间/后置区间偏差精确识别
+        g_cond = deepcopy(self.g)
+        g_cond['sources']['src/app.py'] = (
+            'def handle_request(flag):\n'
+            '    match = flag\n'
+            '    if match:\n'
+            '        return run_translate("hello")\n'
+            '    return "skip"\n'
+        )
+        g_cond['nodes'][0]['end'] = 5
+        wp_c = guide.WalkthroughPlan(g_cond, 'deepseek', 'deepseek-v4-flash', 'demo').build(question='翻译')
+        wp_c.event_types = {'B#1485': 'line', 'B#1502': 'raise', 'B#1503': 'unwind'}
+        k_match_assign = wp_c.source_key('src/app.py', 2)
+        k_real_if = wp_c.source_key('src/app.py', 3)
+        res_m05 = guide.verify_walkthrough(wp_c, {
             'feature_name': 't', 'overview': 'o',
-            'steps': [{
-                'role': '入口', 'title': f'步骤{i}', 'what': '测试调用 handle_request(True) 触发逻辑。',
-                'why': '来自测试代码。', 'kind': 'fact', 'primary_ref': test_l2, 'refs': [test_l2], 'terms': [],
-            } for i in range(3)],
+            'steps': [
+                {'role': '关键判断', 'title': '条件说明与 match 赋值', 'what': '若 flag 为真，则执行该分支。', 'why': '依据源码条件。',
+                 'kind': 'fact', 'primary_ref': k_match_assign, 'refs': [k_match_assign], 'terms': []},
+                {'role': '关键判断', 'title': '实测 flag=False', 'what': '普通正文说明。', 'why': '检验标题变量声称。',
+                 'kind': 'fact', 'primary_ref': k_real_if, 'refs': [k_real_if], 'terms': []},
+                {'role': '核心处理', 'title': '数字变量', 'what': '实际观测 count=3 触发分支。', 'why': '检验数字取值声称。',
+                 'kind': 'fact', 'primary_ref': k_real_if, 'refs': [k_real_if], 'terms': []},
+                {'role': '结果输出', 'title': '中文紧邻事件偏差', 'what': '实测B#1485抛出异常。', 'why': '检验中文边界。',
+                 'kind': 'fact', 'primary_ref': k_real_if, 'refs': [k_real_if], 'terms': []},
+                {'role': '结果输出', 'title': '长区间合法匹配', 'what': '经过 raise B#1485-B#1502 退出。', 'why': '区间内 B#1502 确为 raise。',
+                 'kind': 'fact', 'primary_ref': k_real_if, 'refs': [k_real_if], 'terms': []},
+                {'role': '结果输出', 'title': '区间后置偏差', 'what': 'B#1502-B#1503 发生 call。', 'why': '检验后置区间偏差。',
+                 'kind': 'fact', 'primary_ref': k_real_if, 'refs': [k_real_if], 'terms': []},
+            ],
         }, reader.FormatError)
-        self.assertEqual(lit_res['steps'][0]['kind'], 'fact')
+        # R3-H02: match = flag 普通赋值绝不进入 condition_refs；R3-M05: 若 flag 为真不误降级
+        self.assertEqual(res_m05['steps'][0]['condition_refs'], [])
+        self.assertEqual(res_m05['steps'][0]['kind'], 'fact')
+        # 标题变量、数字变量、中文紧邻事件、后置区间偏差均降级
+        self.assertEqual(res_m05['steps'][1]['kind'], 'hypothesis')
+        self.assertTrue(res_m05['steps'][1]['condition_refs'])  # L3 真实 if
+        self.assertEqual(res_m05['steps'][2]['kind'], 'hypothesis')
+        self.assertEqual(res_m05['steps'][3]['kind'], 'hypothesis')
+        # 长区间 raise B#1485-B#1502 不误报
+        self.assertEqual(res_m05['steps'][4]['kind'], 'fact')
+        # B#1502-B#1503 发生 call 正确检出并降级
+        self.assertEqual(res_m05['steps'][5]['kind'], 'hypothesis')
+        self.assertTrue(any('B#1485' in u and '抛出异常' in u for u in res_m05['unknowns']))
+        self.assertTrue(any('B#1502-1503' in u and 'call' in u for u in res_m05['unknowns']))
 
     def test_m07_walkthrough_budget_enforced_with_long_run_metadata(self):
         """M-07: 超长测试名与运行原因下，最终外发载荷仍严格 <= WALKTHROUGH_MAX_CHARS。"""
@@ -881,10 +992,150 @@ class HttpCacheAndConcurrencyTests(unittest.TestCase):
                     conn.close()
                 self._post(server, '/report/demo/export', {'extra': 'bad'}, status=400)
                 self._post(server, '/report/demo/export', {'snapshot_id': 'wrong-snap'}, status=400)
-                with patch.object(serve, 'publish', side_effect=OSError('/secret/disk/path/denied')):
+                self._post(server, '/report/demo/export', {'snapshot_id': None}, status=400)
+                self._post(server, '/report/demo/save', {'save_token': 'x', 'snapshot_id': None}, status=400)
+                with patch.object(serve, 'export_derived_files', side_effect=OSError('/secret/disk/path/denied')):
                     err_exp = self._post(server, '/report/demo/export', {}, status=500)
                     self.assertNotIn('/secret/disk/path', err_exp['error'])
                 self.complete.assert_not_called()
+            finally:
+                server.shutdown()
+                thread.join()
+                server.server_close()
+
+    def test_r3_h03_m03_h04_save_cas_concurrency_io_retry_and_corrupt_export(self):
+        """R3-H03 + R3-M03 + R3-H04: 旧令牌禁止覆盖新回答、并发令牌仅写一次、临时 IO 失败保留令牌、损坏报告不毁 HTML。"""
+        with TemporaryDirectory() as tmp, patch.object(serve, 'STORE', Path(tmp)):
+            server, thread, folder = self._start_server(tmp)
+            try:
+                prev1 = self._post(server, '/report/demo/preview',
+                                   dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek'))
+                parsed = json.loads(prev1['content'])
+                app_key = next(k for k, v in parsed['catalog'].items() if v.startswith('src/app.py '))
+                readme_key = next(iter(parsed['readme']['lines']))
+
+                def make_guide(summary_text):
+                    return {
+                        'purpose': {'summary': summary_text, 'refs': [readme_key]},
+                        'modules': [{'name': '核心', 'path': 'src', 'summary': '主逻辑', 'file_refs': [app_key], 'entry_ref': app_key}],
+                        'business_features': [{'name': '字幕翻译', 'summary': summary_text, 'keywords': ['翻译'],
+                                               'entry_refs': [app_key], 'entry_symbol': 'handle_request', 'evidence_refs': [readme_key]}],
+                        'unknowns': [],
+                    }
+
+                # 1. R3-H03: 导览 A 在 BUSY 超时获得令牌；导览 B 成功落盘后，旧令牌 A 必须报 409 且绝不覆盖 B
+                self.complete.return_value = make_guide('旧导览A')
+                with patch.object(serve, 'CACHE_WAIT_SECONDS', 0.05), serve.BUSY:
+                    res_a = self._post(server, '/report/demo/ask',
+                                       dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek', stamp=prev1['stamp']))
+                self.assertFalse(res_a['cached'])
+                tok_a = res_a['save_token']
+
+                prev2 = self._post(server, '/report/demo/preview',
+                                   dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek'))
+                self.complete.return_value = make_guide('新导览B')
+                res_b = self._post(server, '/report/demo/ask',
+                                   dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek', stamp=prev2['stamp']))
+                self.assertTrue(res_b['cached'])
+
+                self._post(server, '/report/demo/save', {'save_token': tok_a, 'snapshot_id': self.g['snapshot_id']}, status=409)
+                disk_guide = json.loads((folder / 'atlas.json').read_bytes())['guides']['deepseek']
+                self.assertEqual(disk_guide['purpose']['summary'], '新导览B')
+
+                # 2. R3-M03: 临时磁盘写入失败应返回 500 并保留令牌，磁盘恢复后再次提交原令牌成功落盘（0 模型调用）
+                prev3 = self._post(server, '/report/demo/preview',
+                                   dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek'))
+                self.complete.return_value = make_guide('可重试导览C')
+                with patch.object(serve, 'CACHE_WAIT_SECONDS', 0.05), serve.BUSY:
+                    res_c = self._post(server, '/report/demo/ask',
+                                       dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek', stamp=prev3['stamp']))
+                tok_c = res_c['save_token']
+                self.complete.reset_mock()
+                with patch.object(Path, 'replace', side_effect=OSError('temp io fail')):
+                    self._post(server, '/report/demo/save', {'save_token': tok_c, 'snapshot_id': self.g['snapshot_id']}, status=500)
+                ok_c = self._post(server, '/report/demo/save', {'save_token': tok_c, 'snapshot_id': self.g['snapshot_id']}, status=200)
+                self.assertTrue(ok_c['saved'])
+                self.assertEqual(json.loads((folder / 'atlas.json').read_bytes())['guides']['deepseek']['purpose']['summary'], '可重试导览C')
+                self.complete.assert_not_called()
+
+                # 3. R3-H03: 同一令牌并发请求至多只有 1 次成功（其余 409 或 400）
+                prev4 = self._post(server, '/report/demo/preview',
+                                   dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek'))
+                self.complete.return_value = make_guide('并发导览D')
+                with patch.object(serve, 'CACHE_WAIT_SECONDS', 0.05), serve.BUSY:
+                    res_d = self._post(server, '/report/demo/ask',
+                                       dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek', stamp=prev4['stamp']))
+                tok_d = res_d['save_token']
+                orig_persist = serve.persist_ai_cache_detailed
+                started = Event()
+                release = Event()
+
+                def slow_persist(*args, **kwargs):
+                    started.set()
+                    release.wait(2.0)
+                    return orig_persist(*args, **kwargs)
+
+                statuses = []
+                def call_save():
+                    conn = HTTPConnection(*server.server_address, timeout=10)
+                    try:
+                        headers = {'Host': serve.ADDRESS, 'Origin': 'http://' + serve.ADDRESS, 'Content-Type': 'application/json'}
+                        conn.request('POST', '/report/demo/save', json.dumps({'save_token': tok_d, 'snapshot_id': self.g['snapshot_id']}), headers)
+                        statuses.append(conn.getresponse().status)
+                    finally:
+                        conn.close()
+
+                with patch.object(serve, 'persist_ai_cache_detailed', side_effect=slow_persist):
+                    t1 = Thread(target=call_save)
+                    t1.start()
+                    self.assertTrue(started.wait(2.0))
+                    t2 = Thread(target=call_save)
+                    t2.start()
+                    t2.join(2.0)
+                    release.set()
+                    t1.join(2.0)
+                self.assertEqual(statuses.count(200), 1)
+                self.assertTrue(any(s in (409, 400) for s in statuses))
+
+                # 4. R3-H04 / R4-H03 / R4-M06: 顶层或嵌套损坏的 atlas.json 返回 400 且绝不覆盖原有正常 HTML，且不残留 .tmp
+                good_json = (folder / 'atlas.json').read_bytes()
+                good_html_hash = sha256((folder / 'atlas.html').read_bytes()).hexdigest()
+                corrupt_payloads = [
+                    '[]',
+                    json.dumps({'snapshot_id': self.g['snapshot_id']}),
+                    json.dumps({**self.g, 'nodes': [None]}),
+                    json.dumps({**self.g, 'events': [None]}),
+                    json.dumps({**self.g, 'sources': {'src/app.py': 12}}),
+                ]
+                for corrupt in corrupt_payloads:
+                    (folder / 'atlas.json').write_text(corrupt, 'utf8')
+                    self._post(server, '/report/demo/export', {'snapshot_id': self.g['snapshot_id']}, status=400)
+                    self.assertEqual(sha256((folder / 'atlas.html').read_bytes()).hexdigest(), good_html_hash)
+                (folder / 'atlas.json').write_bytes(good_json)
+                self.assertEqual(list(folder.glob('*.tmp')), [])
+
+                # 5. R4-H03: 保存期间发生未预期异常时自动释放令牌处理中状态，恢复后原令牌可成功落盘
+                prev5 = self._post(server, '/report/demo/preview',
+                                   dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek'))
+                self.complete.return_value = make_guide('异常恢复导览E')
+                with patch.object(serve, 'CACHE_WAIT_SECONDS', 0.05), serve.BUSY:
+                    res_e = self._post(server, '/report/demo/ask',
+                                       dict(snapshot_id=self.g['snapshot_id'], mode='guide', profile='deepseek', stamp=prev5['stamp']))
+                tok_e = res_e['save_token']
+                with patch.object(serve, 'persist_ai_cache_detailed', side_effect=RuntimeError('unexpected')):
+                    conn = HTTPConnection(*server.server_address, timeout=10)
+                    try:
+                        headers = {'Host': serve.ADDRESS, 'Origin': 'http://' + serve.ADDRESS, 'Content-Type': 'application/json'}
+                        conn.request('POST', '/report/demo/save', json.dumps({'save_token': tok_e, 'snapshot_id': self.g['snapshot_id']}), headers)
+                        try:
+                            conn.getresponse().read()
+                        except Exception:
+                            pass
+                    finally:
+                        conn.close()
+                ok_e = self._post(server, '/report/demo/save', {'save_token': tok_e, 'snapshot_id': self.g['snapshot_id']}, status=200)
+                self.assertTrue(ok_e['saved'])
+                self.assertEqual(json.loads((folder / 'atlas.json').read_bytes())['guides']['deepseek']['purpose']['summary'], '异常恢复导览E')
             finally:
                 server.shutdown()
                 thread.join()

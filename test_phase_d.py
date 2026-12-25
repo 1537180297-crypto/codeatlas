@@ -324,11 +324,34 @@ class EvidenceTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(reader.FormatError, '异常结束'):
             reader.complete('openkodo', '{}')
+        # R3-M06: 异常 finish_reason（content_filter / length）后即使紧跟正常 stop 也必须坚持拒绝
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"ok":1}'}, 'finish_reason': 'content_filter'}]}) + '\n').encode(),
+            ('data: ' + json.dumps({'choices': [{'delta': {}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '异常结束'):
+            reader.complete('openkodo', '{}')
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"ok":1}'}, 'finish_reason': 'length'}]}) + '\n').encode(),
+            ('data: ' + json.dumps({'choices': [{'delta': {}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '长度上限'):
+            reader.complete('openkodo', '{}')
+        # R4-M04: 重复携带正常 stop 且继续追加正文必须拒绝
+        response.readline.side_effect = [
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '{"v":'}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            ('data: ' + json.dumps({'choices': [{'delta': {'content': '1}'}, 'finish_reason': 'stop'}]}) + '\n').encode(),
+            b'data: [DONE]\n',
+        ]
+        with self.assertRaisesRegex(reader.FormatError, '结束标记后'):
+            reader.complete('openkodo', '{}')
         # 非法 UTF-8 字节流应报编码无效
         response.readline.side_effect = [b'data: \xff\xfe\n', b'']
         with self.assertRaisesRegex(reader.FormatError, '编码无效'):
             reader.complete('openkodo', '{}')
-        self.assertEqual(connection.return_value.request.call_count, 13)
+        self.assertEqual(connection.return_value.request.call_count, 16)
         with patch.dict(os.environ, OPENKODO_API_KEY=''):
             with self.assertRaisesRegex(ValueError, 'OPENKODO_API_KEY'):
                 reader.complete('openkodo', '{}')

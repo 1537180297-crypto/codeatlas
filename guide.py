@@ -2,6 +2,7 @@
 
 严格独立于 D1/D2 的 ReadingPlan 与 agent_response，共用底层快照边界、模型调用与一次性凭据。
 """
+import ast
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -12,9 +13,9 @@ import re
 
 from evidence import read_evidence
 
-SCHEMA_VERSION = 'd3a-v2'
-GUIDE_PROMPT_VERSION = 'guide-v2'
-WALKTHROUGH_PROMPT_VERSION = 'walkthrough-v2'
+SCHEMA_VERSION = 'd3a-v3'
+GUIDE_PROMPT_VERSION = 'guide-v3'
+WALKTHROUGH_PROMPT_VERSION = 'walkthrough-v3'
 WALKTHROUGH_MIN_STEPS = 3
 WALKTHROUGH_MAX_STEPS = 7
 
@@ -93,10 +94,21 @@ GLOSSARY = {
     '版本': ['version', '--version'],
     '目录': ['dir', 'path', 'folder'],
     '整期': ['episode', 'batch', 'job'],
+    '整集': ['episode', 'batch', 'job'],
+    '单集': ['episode', 'job'],
+    '节目': ['episode', 'show', 'job'],
     '批量': ['batch', 'queue', 'job'],
     '实时': ['live', 'stream', 'realtime'],
     '划词': ['selection', 'select', 'highlight'],
     '中文': ['zh', 'translat', 'bilingual'],
+    '汉语': ['zh', 'translat', 'bilingual'],
+    '汉化': ['zh', 'translat', 'bilingual'],
+    '英译中': ['zh', 'translat', 'translate', 'bilingual'],
+    '中译英': ['en', 'translat', 'translate', 'bilingual'],
+    '译成': ['translat', 'translator', 'translate'],
+    '译为': ['translat', 'translator', 'translate'],
+    '翻成': ['translat', 'translator', 'translate'],
+    '转成': ['translat', 'convert', 'transform'],
     '双语': ['bilingual', 'translat', 'subtitle'],
     '引擎': ['engine', 'provider', 'google', 'llm'],
 }
@@ -105,15 +117,38 @@ PRIVATE_KEY_BLOCK_RE = re.compile(
     r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----'
 )
 PRIVATE_KEY_LINE_RE = re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^\r\n]*')
+BEARER_RE = re.compile(r'(?i)(?<![A-Za-z0-9_])Bearer([ \t]*\n[ \t]*|[ \t]+)[A-Za-z0-9._-]{16,}')
+
+REDACT_FAST_TOKENS = (
+    'private key', 'bearer', 'sk-', 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'akia', 'aiza',
+    'api_key', 'api-key', 'apikey', 'secret_key', 'secret-key', 'secretkey',
+    'client_secret', 'client-secret', 'clientsecret',
+    'access_token', 'access-token', 'accesstoken',
+    'refresh_token', 'refresh-token', 'refreshtoken',
+    'auth_token', 'auth-token', 'authtoken',
+    'bearer_token', 'bearer-token', 'bearertoken',
+    'private_key', 'private-key', 'privatekey',
+    'password', 'passwd',
+)
 
 REDACT_PATTERNS = (
     (re.compile(r'(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])'), '[已脱敏密钥]'),
     (re.compile(r'(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{20,}(?![A-Za-z0-9_])'), '[已脱敏令牌]'),
     (re.compile(r'(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])'), '[已脱敏凭证]'),
     (re.compile(r'(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{20,}(?![A-Za-z0-9_-])'), '[已脱敏密钥]'),
-    (re.compile(r'(?i)(?<![A-Za-z0-9_])Bearer\s+[A-Za-z0-9._-]{16,}'), 'Bearer [已脱敏]'),
+    # 支持带前缀字段（如 OPENAI_API_KEY / DEEPSEEK_API_KEY）与短凭证；左边界锚定避免长文本回溯
     (re.compile(
-        r'(?i)(["\']?(?<![A-Za-z0-9_])(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|auth[_-]?token|password|passwd|private[_-]?key)(?![A-Za-z0-9_])["\']?\s*[:=]\s*["\'])([^"\'\r\n]{8,})(["\'])'
+        r'(?i)((?<![A-Za-z0-9_-])["\']?[A-Za-z0-9_-]{0,32}(?:api[_-]?key|secret[_-]?key|client[_-]?secret|'
+        r'access[_-]?token|refresh[_-]?token|auth[_-]?token|bearer[_-]?token|private[_-]?key|'
+        r'password|passwd)(?![A-Za-z0-9_])["\']?[ \t]*[:=][ \t]*["\'])'
+        r'(?!\[已脱敏\])([^"\'\r\n]{4,})(["\'])'
+    ), r'\1[已脱敏]\3'),
+    # .env / 未加引号单行赋值（排除全大写源码常量如 DEFAULT_PASSWORD，不误伤普通代码）
+    (re.compile(
+        r'(?im)^([ \t]*(?:export[ \t]+)?[A-Za-z0-9_-]{0,32}'
+        r'(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|'
+        r'auth[_-]?token|private[_-]?key|password|passwd)[ \t]*=[ \t]*)'
+        r'(?!\[已脱敏\])(?!(?-i:[A-Z][A-Z0-9_]*)[ \t]*(?:#.*)?$)([A-Za-z0-9_/+=-]{6,})([ \t]*(?:#.*)?)$'
     ), r'\1[已脱敏]\3'),
 )
 
@@ -126,7 +161,13 @@ NON_AST_DEF_RE = re.compile(
     r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]+"\s+)?'
     r'(?:fn|struct|enum|trait|func|class|interface)\s+([A-Za-z_]\w{1,60})\b'
 )
-COND_LINE_RE = re.compile(r'^\s*(?:\}\s*)?(?:if|elif|else\s+if|switch|case|match|while)\b')
+PY_COND_FALLBACK_RE = re.compile(
+    r'^\s*(?:(?:if|elif|while)\b.*:\s*(?:#.*)?$|(?:match|case)\s+(?!=)[^=\n]*:\s*(?:#.*)?$)'
+)
+NON_PY_COND_RE = re.compile(
+    r'^\s*(?:\}\s*)?(?:(?:else\s+)?if\s*[\(\s](?!\s*=)|switch\s*\(|while\s*[\(\s](?!\s*=)|case\s+[^=:\n]+:|match\s+[^={;\n]+\{)'
+)
+COND_LINE_RE = NON_PY_COND_RE
 DISPATCH_LINE_RE = re.compile(r'\b(?:invoke|fetch|exit|quit|raise|throw|return|callback|handler)\b|\b[a-zA-Z_]\w*\.[a-zA-Z_]\w*\s*\(')
 INVOKE_CMD_RE = re.compile(r'\binvoke(?:<[^()\n]{1,160}>)?\(\s*["\']([a-z][a-z0-9_-]{3,60})["\']')
 VAR_FACT_CLAIM_RE = re.compile(
@@ -139,15 +180,31 @@ VAR_ASSIGN_CLAIM_RE = re.compile(
     r'(?:===?|!==?|=|\bis(?:\s+not)?\b)\s*(?:True|False|None|null|undefined)(?![A-Za-z0-9_]))',
     re.I,
 )
+VAR_OBS_VALUE_CLAIM_RE = re.compile(
+    r'(?:实际观测|运行时|实测|观测到|此时)\s*(?:参数|变量|属性)?\s*'
+    r'(?P<var>[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?)\s*(?:的)?(?:值|取值)?\s*'
+    r'(?:===?|!==?|=|为|等于|是|取值为|值为)\s*'
+    r'(?P<val>-?\d+(?:\.\d+)?|["\'][^"\'\n]{0,40}["\']|True|False|None|null|undefined|真|假|空|非空)(?![A-Za-z0-9_])',
+    re.I,
+)
+COND_PROSE_PREFIX_RE = re.compile(
+    r'(?:若|如果|假如|倘若|要是|当|仅当|只有当|只要|是否|判断|检测|条件(?:为|是)?|if\s+)(?:参数|变量|条件)?\s*$',
+    re.I,
+)
+RUNTIME_CLAIM_PREFIX_RE = re.compile(r'(?:实际观测|运行时|实测|观测到|此时|说明|表明|可见|因此)')
+
+_EV_RANGE = r'(?<![A-Za-z0-9_])([ABC])#(\d+)(?:\s*[-–~—]\s*(?:([ABC])#)?(\d+))?(?![A-Za-z0-9_])'
 EVENT_TYPE_AFTER_RE = re.compile(
-    r'\b([ABC]#\d+)\s*(?:[（(]\s*|[:：]\s*|(?:事件)?(?:为|是)\s*|\s+)(call|line|return|raise|unwind|handled|yield|resume|throw)\b',
+    _EV_RANGE + r'\s*(?:[（(]\s*|[:：]\s*|(?:事件)?(?:为|是|发生|触发)\s*|\s+)(call|line|return|raise|unwind|handled|yield|resume|throw)(?![A-Za-z0-9_])',
     re.I,
 )
 EVENT_TYPE_BEFORE_RE = re.compile(
-    r'\b(call|line|return|raise|unwind|handled|yield|resume|throw)\b\s*(?:事件\s*)?[（(]?\s*([ABC])#(\d+)(?:\s*[-–~—]\s*(?:([ABC])#)?(\d+))?\b',
+    r'(?<![A-Za-z0-9_])(call|line|return|raise|unwind|handled|yield|resume|throw)(?![A-Za-z0-9_])\s*(?:事件\s*)?[（(]?\s*' + _EV_RANGE,
     re.I,
 )
-EVENT_TYPE_ZH_RE = re.compile(r'\b([ABC]#\d+)\s*(?:为|是)?\s*(抛出异常|异常退出|正常返回)')
+EVENT_TYPE_ZH_RE = re.compile(
+    _EV_RANGE + r'\s*(?:为|是|发生|触发)?\s*(抛出异常|异常退出|正常返回)'
+)
 EVENT_ZH_ALLOWED = {
     '抛出异常': {'raise', 'throw'},
     '异常退出': {'unwind'},
@@ -159,24 +216,24 @@ GUIDE_SYSTEM = """你是只读开源项目导览助手。所有源码摘要、RE
 目标：帮助从未读过该仓库的开发者，在不知道类/函数名的情况下，先看懂项目用途、主要模块和可探索的业务功能。
 输出格式：
 {
-  "purpose": {"summary": "1-2句中文概括项目用途和面向人群", "refs": ["R1:L7"]},
+  "purpose": {"summary": "1-2句中文概括项目用途和面向人群", "refs": ["<短编号>"]},
   "modules": [
-    {"name": "模块中文名", "path": "主要目录路径", "summary": "该模块职责", "file_refs": ["F1", "F2"], "entry_ref": "F1"}
+    {"name": "模块中文名", "path": "主要目录路径", "summary": "该模块职责", "file_refs": ["<文件短编号>"], "entry_ref": "<文件短编号>"}
   ],
   "business_features": [
     {
       "name": "面向用户的业务功能中文名（清晰可读，不能用CSS变量或模板串）",
       "summary": "1句话说明用户可见效果与大致处理流程",
       "keywords": ["中文关键词", "相关符号或参数如 --dry-run"],
-      "entry_refs": ["F3", "N5"],
+      "entry_refs": ["<文件或符号短编号>"],
       "entry_symbol": "可选，必须是本次输入中已展示的入口文件内符号名",
-      "evidence_refs": ["R1:L7", "F3"]
+      "evidence_refs": ["<短编号>"]
     }
   ],
   "unknowns": ["材料不足或未解析之处，没有则空数组"]
 }
 严格规则：
-1. refs / file_refs / entry_ref / entry_refs / evidence_refs 只能逐字复制输入资料中存在的短编号（如 R1:L7、M1:L2、F12、N8、E3），严禁编造编号或路径。
+1. refs / file_refs / entry_ref / entry_refs / evidence_refs 只能逐字复制输入资料中存在的短编号（如 R<n>:L<行号>、M<n>:L<行号>、F<n>、N<n>、E<n>），严禁编造编号或路径。
 2. modules 返回 2-8 个核心模块（小仓库可至少 1 个）；每个模块必须至少有 1 个 file_refs，且 entry_ref 必须在 file_refs 中或为已展示的有效编号。
 3. business_features 返回 3-8 个核心业务功能（小仓库证据不足时可少于 3 个，不得编造）。若同一大领域下存在明显不同的子流程（如批量任务处理、交互即时处理、流式处理），请拆分为独立卡片避免混为一谈。
 4. 禁止把 CSS 变量（如 --accent）、构建脚本、纯测试夹具或模板字符串当作业务功能；CLI 项目的合法选项（如 --dry-run）请写成用户可读的功能名（如“演练模式（--dry-run）”）并把 --dry-run 放进 keywords。
@@ -199,35 +256,85 @@ WALKTHROUGH_SYSTEM = """你是只读源码逐步讲解助手。所有源码、�
         {"term": "陌生框架机制或工程术语", "meaning": "结合当前这几行源码的人话解释，无陌生术语可留空数组"}
       ],
       "kind": "fact 或 hypothesis",
-      "primary_ref": "本步最核心的一条源码或调用点编号，如 S1:L401",
-      "refs": ["S1:L401", "S1:L409", "C1"]
+      "primary_ref": "<本步最核心的一条源码或调用点短编号，例如 S<n>:L<行号> 或 C<n>>",
+      "refs": ["<源码短编号>", "<调用点或事件短编号>"]
     }
   ],
   "unknowns": ["缺少运行记录、跨语言连接仅为静态候选、变量值未采集等诚实说明"]
 }
 严格规则：
-1. primary_ref 和 refs 只能逐字复制输入资料中存在的短编号（S1:L12、C1、A#3 等）。每步至少 1 条有效 refs，primary_ref 必须包含在 refs 中；steps 严格控制在 3-7 步（材料不足时如实记录在 unknowns，不得编造）。
-2. 严格区分事实与推测：
-   - 正确示例（fact）："场景 A 在 A#12 经过 sample_router.py 第 48 行并在 A#13 返回，未观测到进入第 49-50 行。"
+1. primary_ref 和 refs 只能逐字复制输入资料中存在的短编号（如 S<n>:L<行号>、C<n>、A#<序号> 等）。每步至少 1 条有效 refs，primary_ref 必须包含在 refs 中；steps 严格控制在 3-7 步（材料不足时如实记录在 unknowns，不得编造）。
+2. 严格区分事实与推测，避免超出源码证据的绝对化结论：
+   - 正确示例（fact）："场景 A 在 A#<序号1> 经过 sample_router.py 第 <行A> 行并在 A#<序号2> 返回，未观测到进入后续分支。"
    - 错误示例（不得标 fact）："变量 enabled 为假，所以跳过分发。"——运行事件不记录变量值，变量真假或分支原因推断必须标为 hypothesis，并在 unknowns 注明变量值未直接采集。
    - 若提及具体事件编号的类型（call/line/return/raise/unwind），必须与输入事件记录逐字一致。
+   - 严禁使用“保证”“永不”“必然”“一定”等超出源码证据的绝对化措辞（例如缓存读取可能出错、重试可能耗尽）。
 3. 静态跨语言命令匹配（bridges）或 unknown 调用点只代表静态候选推测（hypothesis），绝不能写成已证实的直接调用或实测运行。
-4. 若输入中 runs 为空，请在 unknowns 说明“当前为静态源码分析，未包含运行时测试记录”。若有多个运行场景，请覆盖关键分支差异并明确区分测试进程 exit_code 与被测命令退出码。
+4. 若输入中 runs 为空，请在 unknowns 说明“当前为静态源码分析，未包含运行时测试记录”。若有多个运行场景，请覆盖关键分支差异，明确区分“进入函数后提前返回（有 call/return 事件）”与“未调用该函数”，并区分测试进程 exit_code 与被测命令退出码。
 5. terms 仅在确实出现陌生框架机制或工程术语时填写（0-4条），紧密结合当前代码行为解释，不要为了凑数堆砌术语。"""
 
 
 def redact_sensitive(text):
-    """对文本执行保留行数的敏感信息脱敏（先完整处理多行私钥块，再处理单行密钥/令牌/带引号键值）。"""
+    """对文本执行严格保留行数的敏感信息脱敏（多行私钥与跨行 Bearer 均保持换行数不变）。"""
     if not isinstance(text, str) or not text:
         return ''
+    lower = text.lower()
+    if not any(tok in lower for tok in REDACT_FAST_TOKENS):
+        return text
     out = PRIVATE_KEY_BLOCK_RE.sub(
         lambda m: '\n'.join(['[已脱敏私钥]'] * (m.group(0).count('\n') + 1)),
         text,
     )
     out = PRIVATE_KEY_LINE_RE.sub('[已脱敏私钥]', out)
+    out = BEARER_RE.sub(
+        lambda m: 'Bearer' + ('\n' * m.group(1).count('\n')) + ('' if '\n' in m.group(1) else ' ') + '[已脱敏]',
+        out,
+    )
     for pattern, repl in REDACT_PATTERNS:
         out = pattern.sub(repl, out)
     return out
+
+
+def _python_condition_lines(raw_source):
+    """使用 Python AST 精确提取控制流条件行号，避免把 match = flag 等普通赋值误判为条件。"""
+    try:
+        tree = ast.parse(raw_source)
+    except SyntaxError:
+        return None
+    lines = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.If, ast.While)):
+            if isinstance(getattr(node, 'lineno', None), int):
+                lines.add(node.lineno)
+        elif hasattr(ast, 'Match') and isinstance(node, ast.Match):
+            if isinstance(getattr(node, 'lineno', None), int):
+                lines.add(node.lineno)
+            for case in getattr(node, 'cases', ()):
+                ln = getattr(case, 'lineno', None) or getattr(getattr(case, 'pattern', None), 'lineno', None)
+                if isinstance(ln, int):
+                    lines.add(ln)
+    return lines
+
+
+def is_condition_line(graph, file, line_no, rows=None, py_cache=None):
+    """判断指定文件的某一行是否为真实条件分支语句（Python 优先 AST，其余语言采用严格语法匹配）。"""
+    if not isinstance(line_no, int) or line_no < 1:
+        return False
+    if file.endswith('.py'):
+        cached = None
+        if py_cache is not None and file in py_cache:
+            cached = py_cache[file]
+        else:
+            raw = (graph.get('sources') or {}).get(file, '')
+            cached = _python_condition_lines(raw) if raw else set()
+            if py_cache is not None:
+                py_cache[file] = cached
+        if cached is not None:
+            return line_no in cached
+        lines_list = rows if rows is not None else source_lines(graph, file)
+        return line_no <= len(lines_list) and bool(PY_COND_FALLBACK_RE.match(lines_list[line_no - 1]))
+    lines_list = rows if rows is not None else source_lines(graph, file)
+    return line_no <= len(lines_list) and bool(NON_PY_COND_RE.match(lines_list[line_no - 1]))
 
 
 def redact_payload(obj, _key=None):
@@ -747,6 +854,7 @@ class WalkthroughPlan:
             self.nodes_by_file[n['file']].append(n)
         self.sites = {s['site_id']: s for s in graph.get('sites', []) if s.get('site_id')}
         self.lines_cache = {}
+        self.py_cond_cache = {}
         self.spans = []
         self.locations = {}
         self.refs = {}
@@ -1520,7 +1628,7 @@ class WalkthroughPlan:
                 'prefix': prefix,
                 'run_id': r['run_id'],
                 'scenario_id': r['scenario_id'],
-                'test_id': r.get('test_id'),
+                'test_id': self.payload['runs'][prefix]['test'],
                 'label': self.payload['runs'][prefix]['label'],
                 'status': r.get('status'),
             })
@@ -1841,30 +1949,38 @@ def _enclosing_node_id(nodes_by_file, file, line):
 
 
 def _site_matches_primary(plan, site_id, primary_ref, node_id):
-    """核验调用点是否与主引用在文件、行号与所属节点上完全一致。"""
+    """核验调用点是否与主引用在文件、行号与显式所属节点上完全一致。"""
     s = plan.sites.get(site_id)
     if not s:
         return False
     if s.get('file') != primary_ref.get('file') or s.get('line') != primary_ref.get('line'):
         return False
     owners = {o for o in (s.get('caller_id'), s.get('defining')) if o}
-    if node_id is None:
-        return not owners
-    if node_id in owners:
-        return True
-    return _enclosing_node_id(plan.nodes_by_file, s['file'], s['line']) == node_id
+    if owners:
+        return node_id is not None and node_id in owners
+    return False
 
 
 def _has_unobserved_var_claim(text, opened_source_text):
-    """识别将未采集的运行时变量取值写成 fact 的陈述，同时不误伤源码字面量或条件语句引用。"""
-    if VAR_FACT_CLAIM_RE.search(text):
+    """识别将未采集的运行时变量取值写成 fact 的陈述，同时不误伤静态条件说明与源码字面量。"""
+    for m in VAR_OBS_VALUE_CLAIM_RE.finditer(text):
+        var_name = (m.group('var') or '').lower()
+        if var_name == 'exit_code' or var_name.endswith('.exit_code'):
+            continue
+        return True
+    for m in VAR_FACT_CLAIM_RE.finditer(text):
+        before = text[max(0, m.start() - 12):m.start()]
+        if COND_PROSE_PREFIX_RE.search(before) and not RUNTIME_CLAIM_PREFIX_RE.search(before):
+            continue
         return True
     for m in VAR_ASSIGN_CLAIM_RE.finditer(text):
         prefix = m.group('prefix') or ''
         expr = m.group('expr')
         before = text[max(0, m.start('expr') - 14):m.start('expr')]
-        if re.search(r'(?:实际观测|运行时|实测|观测到|变量)', prefix + before):
+        if RUNTIME_CLAIM_PREFIX_RE.search(prefix + before) or re.search(r'(?:变量|参数)\s*$', prefix + before):
             return True
+        if COND_PROSE_PREFIX_RE.search(before):
+            continue
         if re.search(r'(?:\(|,\s*|\b(?:if|elif|while|return)\s+)$', before, re.I):
             continue
         compact_expr = re.sub(r'\s+', '', expr)
@@ -1874,46 +1990,56 @@ def _has_unobserved_var_claim(text, opened_source_text):
     return False
 
 
+def _authorized_range_events(pref, s_seq, e_seq, event_types):
+    """从本次已授权事件集合中筛选指定区间内的真实事件类型（支持任意长度区间）。"""
+    lo, hi = (s_seq, e_seq) if s_seq <= e_seq else (e_seq, s_seq)
+    out = []
+    prefix_tok = pref + '#'
+    for key, ev_type in event_types.items():
+        if not key.startswith(prefix_tok):
+            continue
+        try:
+            seq = int(key[len(prefix_tok):])
+        except ValueError:
+            continue
+        if lo <= seq <= hi:
+            out.append(ev_type.lower())
+    return out
+
+
+def _check_event_claim(pref, s_seq_s, end_pref, e_seq_s, claimed, event_types, mismatches, seen, allowed_set=None):
+    s_seq = int(s_seq_s)
+    ev_key = f'{pref}#{s_seq}'
+    target_allowed = allowed_set if allowed_set is not None else {claimed.lower()}
+    if e_seq_s is not None and (end_pref is None or end_pref == pref):
+        e_seq = int(e_seq_s)
+        actuals = _authorized_range_events(pref, s_seq, e_seq, event_types)
+        if not actuals or any(a in target_allowed for a in actuals):
+            return
+        actual = '/'.join(dict.fromkeys(actuals))
+        range_label = f'{ev_key}-{e_seq}'
+        if (range_label, claimed) not in seen:
+            seen.add((range_label, claimed))
+            mismatches.append((range_label, claimed, actual))
+        return
+    actual = event_types.get(ev_key)
+    if actual and actual.lower() not in target_allowed and (ev_key, claimed) not in seen:
+        seen.add((ev_key, claimed))
+        mismatches.append((ev_key, claimed, actual))
+
+
 def _find_event_type_mismatches(text, event_types):
-    """核对文本中对具体事件编号显式声明的类型是否与真实事件记录一致。"""
+    """核对文本中对具体事件编号或区间显式声明的类型是否与真实事件记录一致。"""
     mismatches = []
     seen = set()
     for m in EVENT_TYPE_AFTER_RE.finditer(text):
-        ev_key, claimed = m.group(1), m.group(2).lower()
-        actual = event_types.get(ev_key)
-        if actual and actual.lower() != claimed and (ev_key, claimed) not in seen:
-            seen.add((ev_key, claimed))
-            mismatches.append((ev_key, claimed, actual))
+        _check_event_claim(m.group(1), m.group(2), m.group(3), m.group(4), m.group(5).lower(), event_types, mismatches, seen)
     for m in EVENT_TYPE_BEFORE_RE.finditer(text):
-        claimed, pref, s_seq = m.group(1).lower(), m.group(2), int(m.group(3))
-        end_pref, e_seq_s = m.group(4), m.group(5)
-        ev_key = f'{pref}#{s_seq}'
-        if e_seq_s is not None and (end_pref is None or end_pref == pref):
-            e_seq = int(e_seq_s)
-            if 0 <= e_seq - s_seq <= 12:
-                range_actuals = [
-                    event_types[f'{pref}#{n}'].lower()
-                    for n in range(s_seq, e_seq + 1)
-                    if f'{pref}#{n}' in event_types
-                ]
-                if not range_actuals or claimed in range_actuals:
-                    continue
-                actual = '/'.join(dict.fromkeys(range_actuals))
-                range_label = f'{ev_key}-{e_seq}'
-                if (range_label, claimed) not in seen:
-                    seen.add((range_label, claimed))
-                    mismatches.append((range_label, claimed, actual))
-                continue
-        actual = event_types.get(ev_key)
-        if actual and actual.lower() != claimed and (ev_key, claimed) not in seen:
-            seen.add((ev_key, claimed))
-            mismatches.append((ev_key, claimed, actual))
+        _check_event_claim(m.group(2), m.group(3), m.group(4), m.group(5), m.group(1).lower(), event_types, mismatches, seen)
     for m in EVENT_TYPE_ZH_RE.finditer(text):
-        ev_key, zh_label = m.group(1), m.group(2)
-        actual = event_types.get(ev_key)
-        if actual and actual.lower() not in EVENT_ZH_ALLOWED[zh_label] and (ev_key, zh_label) not in seen:
-            seen.add((ev_key, zh_label))
-            mismatches.append((ev_key, zh_label, actual))
+        zh_label = m.group(5)
+        _check_event_claim(m.group(1), m.group(2), m.group(3), m.group(4), zh_label, event_types, mismatches, seen,
+                           allowed_set=EVENT_ZH_ALLOWED[zh_label])
     return mismatches
 
 
@@ -1961,15 +2087,15 @@ def verify_walkthrough(plan, answer, format_error_cls):
         role = item.get('role') if item.get('role') in ROLES else '核心处理'
         kind = 'fact' if item.get('kind') == 'fact' else 'hypothesis'
 
-        # 保守降级：变量值未采集，区分源码条件与运行取值声明
+        # 保守降级：变量值未采集，同时检查标题、what 与 why，区分源码条件说明与运行取值声称
         has_event_ref = any(r.get('seq') is not None for r in refs)
-        step_prose = f'{what} {why}'
-        if kind == 'fact' and _has_unobserved_var_claim(step_prose, source_check_blob):
+        step_text = f'{title} {what} {why}'
+        if kind == 'fact' and _has_unobserved_var_claim(step_text, source_check_blob):
             kind = 'hypothesis'
             downgraded = True
 
         # 核对显式事件类型声明是否与真实事件记录一致
-        mismatches = _find_event_type_mismatches(f'{title} {step_prose}', getattr(plan, 'event_types', {}))
+        mismatches = _find_event_type_mismatches(step_text, getattr(plan, 'event_types', {}))
         if mismatches:
             event_mismatch_found = True
             if kind == 'fact':
@@ -2005,9 +2131,10 @@ def verify_walkthrough(plan, answer, format_error_cls):
             if r.get('site_id') and r['site_id'] in plan.sites and r['site_id'] != primary_site_id
         ))
 
-        # 提取 condition_refs：仅保留真实匹配条件语法的非测试源码行，无法核验时留空数组由地图明确展示缺口
+        # 提取 condition_refs：Python 采用 AST 精确识别、其余语言用严格语法匹配，排除测试文件与普通赋值
         condition_refs = []
         seen_cond_locs = set()
+        py_cache = getattr(plan, 'py_cond_cache', None)
         for r in refs:
             if r.get('seq') is not None or is_test_file(r['file']):
                 continue
@@ -2016,7 +2143,7 @@ def verify_walkthrough(plan, answer, format_error_cls):
             if loc in seen_cond_locs:
                 continue
             rows = plan.rows(r['file'])
-            if isinstance(ln, int) and 1 <= ln <= len(rows) and COND_LINE_RE.match(rows[ln - 1]):
+            if isinstance(ln, int) and 1 <= ln <= len(rows) and is_condition_line(plan.g, r['file'], ln, rows, py_cache):
                 seen_cond_locs.add(loc)
                 condition_refs.append(r)
 
@@ -2115,11 +2242,17 @@ def canonical_fingerprint(plan, report_key, mode, prompt_version, extra_key=''):
     return sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def lookup_business_feature(graph, guide_profile, feature_key, return_guide=False):
+def lookup_business_feature(graph, guide_profile, feature_key, return_guide=False, report_key=''):
     guides = graph.get('guides') or {}
     guide = guides.get(guide_profile)
-    if not isinstance(guide, dict) or guide.get('snapshot_id') != graph.get('snapshot_id'):
-        raise ValueError('对应的项目导览不存在或已过期，请重新生成导览')
+    if (not isinstance(guide, dict)
+            or guide.get('snapshot_id') != graph.get('snapshot_id')
+            or (guide.get('status') is not None and guide.get('status') != 'complete')
+            or (guide.get('profile') is not None and guide.get('profile') != guide_profile)
+            or (guide.get('schema_version') is not None and guide.get('schema_version') != SCHEMA_VERSION)
+            or (guide.get('prompt_version') is not None and guide.get('prompt_version') != GUIDE_PROMPT_VERSION)
+            or (report_key and guide.get('report_key') and guide.get('report_key') != report_key)):
+        raise ValueError('对应的项目导览不存在、版本不匹配或已过期，请重新生成导览')
     for bf in guide.get('business_features') or []:
         if bf.get('feature_key') == feature_key:
             return (bf, guide) if return_guide else bf
