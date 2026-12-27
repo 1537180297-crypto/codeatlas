@@ -1,233 +1,383 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CodeAtlas · 源码与回放</title>
+<title>CodeAtlas · 新手源码导览与回放</title>
 <link rel="icon" href="data:,">
 <style>
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#f2f5f9;color:#172e43;font:15px/1.55 system-ui;overflow-wrap:anywhere}
-header{background:#10293e;color:white}header>div,main{max-width:1480px;margin:auto;padding:18px 4%}
-header b{color:#70ecd2;font-size:22px;margin-right:22px}header a{color:#91f2dc;float:right;padding-top:5px}
-#project{font-size:14px;color:#d6e6f5}#stats{margin:5px 0;color:#41617d;font-size:14px}
-section{display:grid;grid-template-columns:minmax(280px,31%) minmax(0,1fr);gap:16px}
-article,aside{background:white;padding:18px 20px;border:1px solid #dbe4ed;border-radius:12px;min-width:0}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f3f6fa;color:#142b40;font:15px/1.6 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}
+header{background:#0f273c;color:#fff;border-bottom:1px solid #1e3d59}
+header>div,main{max-width:1480px;margin:auto;padding:12px 3.5%}
+.top-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top-bar b{color:#70ecd2;font-size:21px;letter-spacing:.3px}
+#project{font-size:14px;color:#d6e6f5;flex:1;min-width:180px}
+.top-actions{display:flex;align-items:center;gap:10px}
+.top-actions a{color:#91f2dc;text-decoration:none;font-size:14px}
+.top-actions a:hover{text-decoration:underline}
+#toggleAdvanced{width:auto;margin:0;padding:6px 12px;background:#1a3c58;color:#d8f4ee;border:1px solid #2e597c;font-size:13px;border-radius:7px}
+#toggleAdvanced:hover{background:#234e70;color:#fff}
+
+.step-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px;background:#fff;padding:8px;border:1px solid #dbe4ed;border-radius:12px}
+.step-nav button{margin:0;padding:10px 12px;text-align:center;font-weight:600;font-size:14px;border-radius:8px;background:#f4f7fb;color:#3d5973;border:1px solid transparent}
+.step-nav button:hover{background:#e3f5ef;color:#005c50}
+.step-nav button.active{background:#006c60;color:#fff;box-shadow:none}
+
+article,aside{background:#fff;padding:18px 20px;border:1px solid #dbe4ed;border-radius:12px;min-width:0}
 input,button,select{font:inherit;padding:9px 12px;border-radius:7px;border:1px solid #cbd8e3;width:100%;text-align:left}
 button{cursor:pointer;margin-top:5px;background:#f3f7fa;color:inherit;border-color:transparent;overflow-wrap:anywhere}
 button:hover,.active{background:#daf5ed;color:#005c50}button.active{box-shadow:inset 3px 0 #00836d}
-small{color:#526c84;display:block;font-size:13px}h2{margin:0;font-size:19px}h3{font-size:15px;margin:16px 0 5px}
-#overview{margin-bottom:14px}#purpose{padding:0;margin:0;background:none;color:#264765;width:auto}
-#purpose:hover{text-decoration:underline}#warn,#gaps,#checkNote{color:#875019}
+button:disabled{cursor:default;opacity:.5}
+small{color:#526c84;display:block;font-size:13px}
+h2{margin:0;font-size:18px}h3{font-size:15px;margin:14px 0 6px}
 details{font-size:14px;color:#42576e}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}
-form{display:flex;margin:15px 0 6px;gap:8px}form input{flex:1;min-width:0}
-form button{background:#006c60;color:white;text-align:center;font-weight:650;width:auto;margin:0;padding:9px 24px}
-#matches{display:flex;gap:8px;overflow:auto;padding-bottom:3px}#matches button{width:auto;flex:none;max-width:280px;font-size:14px}
-nav{display:flex;gap:5px;margin-bottom:12px}nav button{text-align:center;font-size:14px;padding:8px 2px}
-#steps,#evidence,#list,#events,#links,#entries{max-height:48vh;overflow:auto}
-#steps,#events,#list{max-height:62vh}aside button,#links button{font-size:14px}
-#observed,#more{margin-top:10px}#chain,#extra{max-height:34vh;overflow:auto}
-#chain button{border-left:3px solid #15816f}
-#summary{margin:7px 0;color:#006459;font-size:14px}
-#components{margin:5px 0;color:#006459}
-#steps button{background:white;border-left:2px solid #bfd4e7;border-radius:0;margin:0;text-align:left}
-#steps button:hover,#steps button.active{background:#e2f6f1;border-left-color:#117f70}
-#steps button small{margin-top:3px}#gaps{font-size:13px;margin:10px 0}
-#steps button{padding:8px 10px}#steps button strong{display:block;color:#006459;font-size:13px}
-#steps button small:last-child{font:12px/1.5 Consolas,monospace;color:#607895}
-#progress{float:right;font-size:13px;color:#006459;padding:3px 8px;background:#e0f6ef;border-radius:5px}
-#progress.warn,#notice:not(:empty){color:#884713;background:#fff1db}
-#notice:not(:empty){margin:6px 0;padding:6px 10px;border-radius:6px}
-#player{margin-bottom:14px;padding:12px 18px}
-.row{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .row button{width:auto;margin:0;text-align:center;padding:6px 12px;font-size:14px}
 .row select{margin:0;min-width:140px;flex:1}
-button:disabled{cursor:default;opacity:.5}
-#play{background:#006c60;color:white;min-width:76px}
-#scrub{flex:1;min-width:100px;accent-color:#008370;padding:0;cursor:pointer}
-#meter{font:14px Consolas,monospace;color:#325973}
-#now{padding:0;background:transparent;width:auto}#now:hover{text-decoration:underline}
-#transport{margin-top:10px}#now{font-size:13px;margin-top:6px;color:#255574}
-#exampleInfo{margin-top:8px;font-size:14px;color:#006459}
-#outputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
-#outputs button{font-size:14px}#outputs pre{font-size:12px;white-space:pre-wrap;margin-bottom:2px}
-#name{flex:1;min-width:120px}#returnTo{color:#006459}
-#events,#steps{position:relative}#events button{margin-top:3px;padding:7px 10px}
-#events button.active{background:#cef4e8}
-#events button small{font-size:12px}
-#guide{margin:6px 0}#guide button{padding:4px 10px}
-#traceHeading{margin:6px 0}#context{margin:5px 0;color:#006459}
-#overview{padding-top:10px;padding-bottom:10px}
-#overview>summary{font-weight:650;font-size:15px;color:#184561}
-#overview[open]>summary{margin-bottom:7px}
-header>div{padding-top:10px;padding-bottom:10px}
-main{padding-top:12px}#player,#overview{margin-bottom:10px}
-#overview form{margin-top:9px}#matches button{padding:5px 10px}
-#player select{font-size:13px}
-@media(max-width:800px){#progress{float:none;display:inline-block}#progress[hidden]{display:none}
-#player{padding:10px}#runChoice,#instance{flex-basis:100%}#scrub{order:5;flex-basis:100%}
-.row button{padding:6px 8px}#steps button{padding:6px 9px}}
-#checks{margin-top:14px}#checks button{padding:7px 10px}
-#run{margin-top:14px;border-left:4px solid #cb861b;font-size:14px}#run.passed{border-color:#048572}
-#candidates:not(:empty){margin-top:12px;color:#874806}
-select{max-width:100%;font-size:14px;padding:6px;margin-top:10px}
-#code{background:#10293e;color:#edf7ff;border-radius:9px;overflow:auto;height:clamp(240px,42vh,550px);font:14px/1.78 Consolas,monospace;padding:10px 0;position:relative}
-#code div{white-space:pre;width:max-content;min-width:100%;padding-right:16px}
-#code span{display:inline-block;color:#96adbf;text-align:right;width:4.8em;padding-right:18px;user-select:none}
-#code .hit{background:#205652;box-shadow:inset 3px 0 #62ecd0}#code .hit span{color:#83f5dc}
-mark{background:#fbe6a0;color:#10293e;border-radius:3px}#files{width:auto}
-#env,#manifest{max-height:36vh;overflow:auto}#links{max-height:30vh}#position{margin-top:3px}
-@media(max-width:800px){section{display:block}#steps,#events,#list{max-height:35vh}article{margin-top:10px}
-header>div,main{padding:14px 3%}aside,article{padding:13px}#project{display:block}form button{padding:8px 12px}}
-#reader{margin-bottom:12px;border-left:4px solid #00836d}
-#reader summary{font-weight:650;color:#006459}
-#reader input[type=number]{width:6em;padding:6px}
-#reader .row{margin:8px 0}
-#reader pre{max-height:220px;overflow:auto;background:#eef4f8;padding:10px}
-#reader textarea{width:100%;font:inherit;padding:10px;border:1px solid #bdcedc;border-radius:7px;resize:vertical}
-#reader .primary{color:white;background:#006c60}
-#answers>div{border-top:1px solid #dbe4ed;margin-top:12px;padding-top:10px}
-#answers button{width:auto;margin:3px;color:#006459;padding:4px 8px;font-size:13px}
-#answers p{margin:8px 0}
-#qaState{color:#875019}
-#aiGuide,#walkthroughPanel{margin-bottom:10px;border-left:4px solid #00836d}
-#aiGuide .row,#walkthroughPanel .row{margin:6px 0}
+
+/* 步骤 ① 首屏降噪 */
+#aiGuide{border-top:4px solid #00836d}
+.guide-head{justify-content:space-between;margin-bottom:8px}
+.guide-head strong{font-size:17px;color:#0f273c}
 #aiGuideModel{width:auto;min-width:150px;flex:0 1 auto}
-#aiGuideGen,#aiGuideApprove,#walkthroughApprove{background:#006c60;color:white;font-weight:650}
-#aiGuideState,#walkthroughState{color:#875019;margin-top:4px}
-.confirm-bar{background:#eef8f5;border:1px solid #b8dfd4;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:14px}
+#aiGuideGen,#aiGuideApprove,#walkthroughApprove,#play{background:#006c60;color:#fff;font-weight:650}
+#aiGuideState,#walkthroughState,#warn,#gaps,#checkNote,#qaState{color:#875019}
+.confirm-bar{background:#eef8f5;border:1px solid #b8dfd4;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:14px}
 .confirm-bar pre{max-height:220px;overflow:auto;background:#fff;border:1px solid #d5e2ec;padding:8px;margin:8px 0 0;font-size:12px}
-#aiGuidePurpose{margin:8px 0;font-size:15px}
-#aiGuidePurpose button,.wt-refs button{width:auto;margin:2px 4px 2px 0;padding:3px 8px;font-size:12px;color:#005c50;background:#e4f5f0}
-#aiGuideModules{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-#aiGuideModules button{width:auto;margin:0;padding:5px 10px;font-size:13px;background:#eef4f9;border:1px solid #d3e1ec}
-#aiGuideCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:10px 0 4px}
-.bf-card{margin:0;padding:12px 14px;background:#f7fbfa;border:1px solid #cde4dd;border-radius:10px;text-align:left;display:flex;flex-direction:column;gap:4px}
-.bf-card:hover,.bf-card.active{background:#dff6ee;border-color:#00836d;color:#10293e}
-.bf-card strong{font-size:15px;color:#005c50}
+#aiGuidePurpose{margin:10px 0 12px;padding:14px 16px;background:#f4fbf9;border:1px solid #cce7df;border-radius:10px;font-size:16px;line-height:1.65;color:#112d44}
+#aiGuidePurpose>span{display:block;font-weight:500}
+.purpose-refs{margin-top:8px;font-size:12px;color:#4f6b84}
+.purpose-refs button,.wt-refs button{width:auto;margin:3px 4px 0 0;padding:3px 8px;font-size:12px;color:#005c50;background:#e4f5f0}
+.section-hint{margin:14px 0 8px;font-size:15px;font-weight:650;color:#0f3a54;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.section-hint small{font-weight:400;color:#526c84}
+#aiGuideModules{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+#aiGuideModules button{width:auto;margin:0;padding:5px 11px;font-size:13px;background:#eef4f9;border:1px solid #d3e1ec;border-radius:999px;display:inline-flex;align-items:center;gap:5px}
+#aiGuideModules button small{display:inline;font-size:12px;color:#5a758d}
+#aiGuideCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:8px 0 14px}
+.bf-card{margin:0;padding:14px 16px;background:#fafdfd;border:1.5px solid #cbe3dc;border-radius:11px;text-align:left;display:flex;flex-direction:column;gap:6px;transition:border-color .15s,transform .15s}
+.bf-card.ready{order:-1;border-color:#93d7c3}
+.bf-card:hover,.bf-card.active{background:#dff6ee;border-color:#00836d;color:#10293e;transform:translateY(-1px)}
+.bf-card strong{font-size:15.5px;color:#005a4e}
 .bf-card small{font-size:12px;color:#4a637a}
-#walkthroughSaved{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
-#walkthroughSaved button{width:auto;margin:0;padding:4px 10px;font-size:12px;background:#eef4f9}
+.bf-status{display:inline-flex;align-items:center;align-self:flex-start;margin-top:2px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#e8f1f8;color:#28506e}
+.bf-status.ready{background:#d4f5e7;color:#046c4e}
+.find-box{margin-top:14px;padding-top:14px;border-top:1px dashed #d5e2ee}
+.find-box form{display:flex;margin:6px 0;gap:8px;flex-wrap:wrap}
+.find-box form input{flex:1;min-width:220px}
+.find-box form button{width:auto;margin:0;padding:9px 18px;font-weight:600;text-align:center}
+#findWalkthrough{background:#006c60;color:#fff}
+#find button[type=submit]{background:#eef4f9;color:#1b4564;border:1px solid #cbd8e3}
+#matches{display:flex;gap:8px;overflow:auto;padding-bottom:3px;margin-top:6px}
+#matches button{width:auto;flex:none;max-width:280px;font-size:13px;padding:5px 10px}
+.meta-fold{margin-top:12px;padding:8px 12px;background:#f8fafc;border:1px solid #e1e9f1;border-radius:8px}
+.meta-fold>summary{font-size:13px;color:#526c84}
+
+/* 步骤 ② / ③ 左右固定分栏 */
+.workspace-split{display:grid;grid-template-columns:minmax(360px,48%) minmax(0,52%);gap:16px;align-items:start}
+.left-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.right-col{position:sticky;top:12px;min-width:0}
+#atlasMapPanel{border-left:4px solid #00836d;padding:14px 16px}
+.map-head{justify-content:space-between;margin-bottom:8px}
+.map-mode-badge{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600}
+.map-mode-badge.real{background:#d4f5e7;color:#046c4e}
+.map-mode-badge.static{background:#fff1d6;color:#92400e}
+.map-legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:#4a657d;margin-bottom:8px;padding:6px 10px;background:#f6f9fc;border-radius:7px}
+#atlasMapSvg{max-height:54vh;overflow:auto;background:#fbfdff;border:1px solid #e1ebf3;border-radius:9px;padding:6px}
+.map-empty{padding:22px 14px;text-align:center;color:#526c84;font-size:14px}
+#mapUpstream{margin-top:10px;padding:9px 11px;background:#f5f9fd;border:1px solid #d8e5f1;border-radius:8px;font-size:13px}
+.upstream-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.upstream-chip{width:auto;margin:0;padding:4px 9px;font-size:12px;background:#fff;border:1px solid #c9d9e8;border-radius:999px;color:#14496b}
+.upstream-chip:hover{background:#daf5ed;border-color:#00836d;color:#005c50}
+
+#walkthroughPanel{border-left:4px solid #0e7490;padding:16px 18px}
+#walkthroughSaved{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#walkthroughSaved button{width:auto;margin:0;padding:4px 10px;font-size:12px;background:#eef4f9;border-radius:999px}
+.wt-step-nav{justify-content:space-between;padding:8px 10px;background:#f3f8fb;border-radius:8px;margin:8px 0}
+#wtStepMeter{font-size:13px;font-weight:650;color:#114463}
 .wt-overview{margin:6px 0 10px;color:#22435f;font-size:14px}
 .wt-bridge{background:#fff7e6;border:1px solid #efd5a1;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;color:#7a4b0b}
-.wt-step{border:1px solid #dbe4ed;border-left:3px solid #00836d;border-radius:8px;padding:10px 12px;margin:8px 0;background:#fcfefe}
+.wt-step{border:1px solid #dbe4ed;border-left:3px solid #00836d;border-radius:8px;padding:12px 14px;margin:8px 0;background:#fcfefe}
+.wt-step[data-active="1"]{border-color:#00836d;background:#f6fcfb}
 .wt-step-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px}
 .wt-badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:600;background:#daf5ed;color:#005c50}
 .wt-badge.hyp{background:#fff0d6;color:#875019}
-.wt-step p{margin:4px 0;font-size:14px}
-.wt-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin:8px 0}
+.wt-step p{margin:5px 0;font-size:14px}
+.wt-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin:8px 0}
 .wt-term{background:#f1f6fb;border:1px solid #d5e2ee;border-radius:7px;padding:7px 10px;font-size:13px}
 .wt-term strong{display:block;color:#14496b;margin-bottom:2px}
 .wt-unknowns{background:#fff8eb;border-radius:7px;padding:8px 10px;margin-top:8px;font-size:13px;color:#875019}
+
+/* 步骤 ③ 回放与静态推演 */
+#player{padding:14px 16px;border-left:4px solid #059669}
+#staticSimPanel{padding:14px 16px;border-left:4px solid #d97706}
+.static-banner{background:#fff3d6;border:1px solid #efc676;color:#8a4b08;padding:8px 12px;border-radius:8px;font-size:13px;font-weight:600;margin-bottom:10px}
+#staticSimInfo{margin:8px 0;font-size:14px;color:#1a3d5a;padding:8px 10px;background:#f7fafc;border-radius:7px}
+#staticSimBranch{margin-top:8px;padding:10px 12px;background:#fffbf2;border:1px solid #f0cf8c;border-radius:8px;display:flex;flex-direction:column;gap:8px}
+.sim-outcome{font-size:13px;color:#7a4b08;background:#fff3d6;border-radius:6px;padding:6px 10px}
+#scrub{flex:1;min-width:100px;accent-color:#008370;padding:0;cursor:pointer}
+#meter{font:14px Consolas,monospace;color:#325973}
+#now{padding:0;background:transparent;width:auto;font-size:13px;margin-top:6px;color:#255574}#now:hover{text-decoration:underline}
+#transport{margin-top:10px}
+#exampleInfo{margin-top:8px;font-size:14px;color:#006459}
+#outputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin-top:6px}
+#outputs button{font-size:13px}#outputs pre{font-size:12px;white-space:pre-wrap;margin-bottom:2px}
+#notice:not(:empty){margin:6px 0;padding:6px 10px;border-radius:6px;color:#884713;background:#fff1db;font-size:13px}
+
+/* 右侧固定源码区 */
+#sourcePane{padding:16px 18px}
+#name{flex:1;min-width:120px}#returnTo{color:#006459;font-weight:600}
+#position{margin-top:3px}#context{margin:4px 0;color:#006459}#summary{margin:6px 0;color:#006459;font-size:14px}
+#candidates:not(:empty){margin-top:8px;color:#874806}
+#files{width:auto;max-width:100%;font-size:13px;padding:6px 10px;margin:8px 0}
+#code{background:#10293e;color:#edf7ff;border-radius:9px;overflow:auto;height:clamp(300px,58vh,680px);font:13.5px/1.75 Consolas,monospace;padding:10px 0;position:relative}
+#code div{white-space:pre;width:max-content;min-width:100%;padding-right:16px}
+#code span{display:inline-block;color:#96adbf;text-align:right;width:4.6em;padding-right:16px;user-select:none}
+#code .hit{background:#205652;box-shadow:inset 3px 0 #62ecd0}#code .hit span{color:#83f5dc}
+mark{background:#fbe6a0;color:#10293e;border-radius:3px}
+#links{max-height:24vh;overflow:auto}
+
+/* 步骤 ④ 占位 */
+#stage4{text-align:center;padding:34px 24px;border-top:4px solid #0e7490}
+#stage4 p{max-width:620px;margin:10px auto;color:#3d5973}
+#stage4 .row{justify-content:center;margin-top:16px}
+
+/* 进阶工具抽屉 */
+#advancedTools{margin-top:16px;padding:16px;background:#e9eff5;border:1px solid #cddae6;border-radius:12px;display:flex;flex-direction:column;gap:12px}
+#overview{background:#fff;border:1px solid #dbe4ed;border-radius:12px;padding:10px 18px}
+#overview>summary{font-weight:650;font-size:15px;color:#184561}
+#purpose{padding:0;margin:4px 0;background:none;color:#264765;width:auto}#purpose:hover{text-decoration:underline}
+#stats{margin:4px 0;color:#41617d;font-size:14px}#components{margin:4px 0;color:#006459}
+#progress{float:right;font-size:12px;color:#006459;padding:2px 8px;background:#e0f6ef;border-radius:5px}
+#progress.warn{color:#884713;background:#fff1db}
+#reader{border-left:4px solid #00836d}#reader summary{font-weight:650;color:#006459}
+#reader input[type=number]{width:6em;padding:6px}#reader .row{margin:8px 0}
+#reader pre{max-height:220px;overflow:auto;background:#eef4f8;padding:10px}
+#reader textarea{width:100%;font:inherit;padding:10px;border:1px solid #bdcedc;border-radius:7px;resize:vertical}
+#reader .primary{color:#fff;background:#006c60}
+#answers>div{border-top:1px solid #dbe4ed;margin-top:12px;padding-top:10px}
+#answers button{width:auto;margin:3px;color:#006459;padding:4px 8px;font-size:13px}
+nav{display:flex;gap:5px;margin-bottom:10px}nav button{text-align:center;font-size:14px;padding:7px 2px}
+#steps,#evidence,#list,#events,#entries,#chain,#extra{max-height:36vh;overflow:auto}
+#steps button{background:#fff;border-left:2px solid #bfd4e7;border-radius:0;margin:0;padding:8px 10px;text-align:left}
+#steps button:hover,#steps button.active{background:#e2f6f1;border-left-color:#117f70}
+#steps button strong{display:block;color:#006459;font-size:13px}
+#chain button{border-left:3px solid #15816f}
+#run{border-left:4px solid #cb861b;font-size:14px}#run.passed{border-color:#048572}
+#env,#manifest{max-height:32vh;overflow:auto}
+
+@media(max-width:960px){
+  .step-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace-split{display:block}
+  .right-col{position:static;margin-top:12px}
+  #code{height:clamp(260px,46vh,480px)}
+}
 </style>
-<header><div><a href="/" id="back" hidden>切换报告 / 导入</a><b>CodeAtlas</b><span id="project"></span></div></header>
+<header><div class="top-bar">
+  <b>CodeAtlas</b><span id="project"></span>
+  <div class="top-actions">
+    <a href="/" id="back" hidden>切换报告 / 导入</a>
+    <button type="button" id="toggleAdvanced">进阶工具 ▾</button>
+  </div>
+</div></header>
 <main>
-<article id="aiGuide">
-<div class="row"><strong>AI 项目导览与业务功能</strong>
-<select id="aiGuideModel" aria-label="导览与讲解模型" hidden></select>
-<button type="button" id="aiGuideGen" hidden>AI 生成项目导览与业务功能</button>
-<button type="button" id="aiGuideSavePending" hidden>保存当前回答到本地</button>
-<button type="button" id="aiGuideReexport" hidden>重新导出离线页面</button></div>
-<small id="aiGuideState" role="status"></small>
-<div id="aiGuideConfirm" class="confirm-bar" hidden>
-<div class="row"><span id="aiGuideConfirmText"></span>
-<button type="button" id="aiGuideApprove">确认生成</button>
-<button type="button" id="aiGuideCancel">取消</button>
-<button type="button" id="aiGuideToggleRaw">查看发送明细 ▾</button></div>
-<pre id="aiGuideRaw" hidden></pre></div>
-<div id="aiGuideContent" hidden>
-<small id="aiGuideMeta"></small>
-<div id="aiGuidePurpose"></div>
-<div id="aiGuideModules"></div>
-<div id="aiGuideCards"></div>
-<div id="aiGuideUnknowns" class="wt-unknowns" hidden></div></div>
-</article>
-<article id="walkthroughPanel" hidden>
-<div class="row"><strong id="walkthroughTitle">功能逐步讲解</strong>
-<span id="walkthroughMeta" style="font-size:13px;color:#526c84;flex:1"></span>
-<button type="button" id="walkthroughRegen" hidden>用当前模型重新讲解</button>
-<button type="button" id="walkthroughClose">收起</button></div>
-<div id="walkthroughSaved" hidden></div>
-<small id="walkthroughState" role="status"></small>
-<div id="walkthroughConfirm" class="confirm-bar" hidden>
-<div class="row"><span id="walkthroughConfirmText"></span>
-<button type="button" id="walkthroughApprove">确认生成</button>
-<button type="button" id="walkthroughCancel">取消</button>
-<button type="button" id="walkthroughToggleRaw">查看发送明细 ▾</button></div>
-<pre id="walkthroughRaw" hidden></pre></div>
-<div id="walkthroughBody"></div>
-</article>
-<details id="overview" open style="background:white;border:1px solid #dbe4ed;border-radius:12px;padding-inline:18px">
-<summary><span id="progress" role="status"></span>项目概览与行为查找</summary>
-<button id="purpose" hidden></button><div id="stats"></div>
-<details><summary>项目目录、入口与分析范围</summary>
-<div id="directories"></div><div id="components"></div><div id="entries"></div><pre id="manifest"></pre></details>
-<details id="warn"><summary></summary><pre></pre></details>
-<form id="find"><input id="question" aria-label="描述想了解的现象" maxlength="300" placeholder="描述现象，例如「为什么加上帮助选项就提前退出」或「英语字幕怎么变成中文的」" autocomplete="off">
-<button>查找行为</button><button type="button" id="findWalkthrough" hidden>AI 逐步讲解此现象</button></form>
-<small id="hint" role="status"></small><div id="matches"></div>
-<button id="compareEntrances" hidden>AI 对照候选 · 仅查已有记录</button>
-</details>
-<article id="player">
-<div class="row"><strong>源码与回放</strong>
-<select id="runChoice" aria-label="选择测试、运行与场景"></select>
-<select id="instance" aria-label="按重复调用实例查看" hidden></select></div>
-<div id="notice" role="status"></div>
-<div id="exampleInfo" hidden></div>
-<details id="comparison" hidden><summary>比较输入、命令输出和退出码</summary><div id="outputs"></div></details>
-<div id="transport" hidden>
-<div class="row">
-<button id="prev">上一步</button><button id="play">播放</button><button id="next">下一步</button>
-<input id="scrub" type="range" min="0" step="1" aria-label="跳到事件">
-<span id="meter"></span>
-<select id="keyLine" aria-label="跳到关键行"></select></div>
-<button id="now" title="回到当前事件"></button></div>
-</article>
-<article id="reader"><details id="qa"><summary>AI 自由追问与模型对照 · 完整预览确认</summary>
-<small id="qaState" role="status">离线报告可查源码与回放。请在本机服务中打开报告使用问答。</small>
-<div id="qaControls" hidden>
-<div class="row">阅读方式<select id="qaMode" aria-label="阅读方式">
-<option value="explain">跨文件解释</option><option value="compare">对照候选入口</option>
-<option value="selection">仅问源码选区</option></select>
-<label id="pinLabel"><input type="checkbox" id="pinSource" style="width:auto"> 包含当前选区</label></div>
-<label id="featureLabel" hidden><input type="checkbox" id="pinFeature" style="width:auto"> 优先查当前功能 <span id="pinnedTrigger"></span></label>
-<div id="candidateBox" hidden><small>可选 1–5 项，留空按问题检索。少于两项时会补充项目入口或高频出处供比较。</small>
-<select multiple size="4" id="qaCandidates" aria-label="指定候选入口"></select></div>
-<div id="sourceBox" class="row"><button id="useLine">取当前行及前后两行</button><strong id="qaFile"></strong>
-<label>从 <input id="fromLine" type="number" min="1"></label>
-<label>到 <input id="toLine" type="number" min="1"> 行</label></div>
-<small>也可以在下方源码中拖选连续行。每次最多 80 行，按整次运行查证，忽略播放器的实例筛选。</small>
-<div class="row">运行 A<select id="runA" aria-label="问答运行 A"></select>
-对照 B<select id="runB" aria-label="问答运行 B"></select>
-<select id="runC" aria-label="问答运行 C"></select></div>
-<textarea id="askText" rows="2" maxlength="800" aria-label="向模型提问" placeholder="例如，为什么两次都进入帮助回调，只有一次提前退出？"></textarea>
-<div class="row"><select id="model" aria-label="模型配置"></select>
-<button id="preview">预览发送内容</button><button id="ask" class="primary" disabled>确认发送</button></div>
-<small>仅发送预览资料与固定指令。一次问答最多调用 3 次，可能计费。新增证据需单独确认。历史回答仅在本页保留。</small>
-<small id="qaBudget"></small><button id="declineExtra" hidden>不发送新增资料，保留已有回答</button>
-<pre id="payload" hidden></pre></div>
-<div id="answers"></div></details></article>
-<section>
-<aside><nav><button data-view="route">功能路线</button><button data-view="search">源码检索</button><button data-view="trace">运行事件</button></nav>
-<div id="route">
-<strong id="title">从上方选择一个功能</strong><small id="intro">阅读顺序仅供定位，点击步骤可查原文。</small>
-<div id="guide" class="row" hidden><button id="reverse">从结果倒查</button><button id="branches">展开分支与引用</button></div>
-<div id="steps"></div>
-<details id="more" hidden><summary>展开中间引用、参数和测试断言</summary><div id="extra"></div></details>
-<details id="observed" hidden><summary>本次实际调用链</summary><div id="chain"></div></details>
-<div id="gaps"></div>
-<details id="refs" hidden><summary>触发词的其他出处</summary><div id="evidence"></div></details>
+<div class="step-nav" role="tablist" aria-label="4 步学习工作台">
+  <button type="button" data-step="1" class="active">① 认识项目与选功能</button>
+  <button type="button" data-step="2">② 源码地图与逐步讲解</button>
+  <button type="button" data-step="3">③ 动态回放 / 推演</button>
+  <button type="button" data-step="4">④ 理解自测</button>
 </div>
-<div id="search" hidden><input id="filter" placeholder="搜索函数、路径或全文" aria-label="搜索函数、路径或全文"><div id="list"></div></div>
-<div id="trace" hidden><small id="traceHeading"></small><div id="events"></div></div>
-</aside>
-<div style="min-width:0">
-<article>
-<div class="row"><h2 id="name"></h2><button id="returnTo" disabled>← 返回上次位置</button></div>
-<small id="position"></small><small id="context"></small><div id="summary" role="status"></div><div id="candidates"></div>
-<select id="files" aria-label="快照文件"></select><pre id="code"></pre>
-<details id="relationships" open><summary>定义与静态调用关系</summary><div id="links"></div></details>
+
+<section id="stage1">
+<article id="aiGuide">
+  <div class="row guide-head">
+    <strong>① 认识项目与选功能</strong>
+    <div class="row">
+      <select id="aiGuideModel" aria-label="导览与讲解模型" hidden></select>
+      <button type="button" id="aiGuideGen" hidden>AI 生成项目导览与业务功能</button>
+      <button type="button" id="aiGuideSavePending" hidden>保存当前回答到本地</button>
+      <button type="button" id="aiGuideReexport" hidden>重新导出离线页面</button>
+    </div>
+  </div>
+  <small id="aiGuideState" role="status"></small>
+  <div id="aiGuideConfirm" class="confirm-bar" hidden>
+    <div class="row"><span id="aiGuideConfirmText"></span>
+      <button type="button" id="aiGuideApprove">确认生成</button>
+      <button type="button" id="aiGuideCancel">取消</button>
+      <button type="button" id="aiGuideToggleRaw">查看发送明细 ▾</button></div>
+    <pre id="aiGuideRaw" hidden></pre>
+  </div>
+  <div id="aiGuideContent" hidden>
+    <div id="aiGuidePurpose"></div>
+    <div class="section-hint"><span>核心模块</span><small>点击胶囊可定位对应入口文件</small></div>
+    <div id="aiGuideModules"></div>
+    <div class="section-hint"><span>想先搞懂哪个功能？点击任意卡片开始学习</span><small>点击后自动进入「② 源码地图与逐步讲解」</small></div>
+    <div id="aiGuideCards"></div>
+    <details id="aiGuideDetails" class="meta-fold">
+      <summary>查看模型、快照信息与已知缺口</summary>
+      <small id="aiGuideMeta" style="margin-top:6px"></small>
+      <div id="aiGuideUnknowns" class="wt-unknowns" hidden></div>
+    </details>
+  </div>
+  <div class="find-box">
+    <div class="section-hint" style="margin-top:0"><span>没看到想查的功能？用自然语言描述现象反查</span><small>例如「为什么加上帮助选项就提前退出」或「英语字幕怎么变成中文的」</small></div>
+    <form id="find">
+      <input id="question" aria-label="描述想了解的现象" maxlength="300" placeholder="输入你看到的现象、命令参数或想搞懂的业务动作…" autocomplete="off">
+      <button type="button" id="findWalkthrough" hidden>AI 逐步讲解此现象</button>
+      <button type="submit">静态查找行为</button>
+    </form>
+    <small id="hint" role="status"></small>
+    <div id="matches"></div>
+    <button id="compareEntrances" hidden>AI 对照候选 · 仅查已有记录</button>
+  </div>
 </article>
-<article id="checks" hidden><strong id="goal"></strong><div id="results"></div><small id="checkNote" role="status"></small></article>
-</div></section>
-<article id="run"><strong id="status"></strong><div id="test"></div><small id="reason"></small>
-<details><summary>运行环境、快照与采集范围</summary><pre id="env"></pre></details></article>
+</section>
+
+<div id="workspaceSplit" class="workspace-split" hidden>
+  <div class="left-col">
+    <article id="atlasMapPanel">
+      <div class="row map-head">
+        <strong>交互式源码地图</strong>
+        <span id="mapModeBadge" class="map-mode-badge static">静态源码地图</span>
+      </div>
+      <div class="map-legend">
+        <span>── 确定调用</span>
+        <span>╌╌ 回调 / 候选 / 跨语言桥接</span>
+        <span>● 绿亮：本次实测路径</span>
+        <span>◆ 关键条件</span>
+      </div>
+      <div id="atlasMapSvg"></div>
+      <div id="mapUpstream" hidden></div>
+    </article>
+
+    <article id="walkthroughPanel" hidden>
+      <div class="row">
+        <strong id="walkthroughTitle">功能逐步讲解</strong>
+        <span id="walkthroughMeta" style="font-size:12px;color:#526c84;flex:1"></span>
+        <button type="button" id="walkthroughRegen" hidden>重新讲解</button>
+        <button type="button" id="walkthroughClose">返回选功能</button>
+      </div>
+      <div id="walkthroughSaved" hidden></div>
+      <small id="walkthroughState" role="status"></small>
+      <div id="walkthroughConfirm" class="confirm-bar" hidden>
+        <div class="row"><span id="walkthroughConfirmText"></span>
+          <button type="button" id="walkthroughApprove">确认生成</button>
+          <button type="button" id="walkthroughCancel">取消</button>
+          <button type="button" id="walkthroughToggleRaw">查看发送明细 ▾</button></div>
+        <pre id="walkthroughRaw" hidden></pre>
+      </div>
+      <div id="wtStepNav" class="row wt-step-nav" hidden>
+        <div class="row">
+          <button type="button" id="wtPrevStep">◀ 上一步</button>
+          <span id="wtStepMeter"></span>
+          <button type="button" id="wtNextStep">下一步 ▶</button>
+        </div>
+        <button type="button" id="wtModeToggle">展开全部步骤</button>
+      </div>
+      <div id="walkthroughBody"></div>
+    </article>
+
+    <article id="player" hidden>
+      <div class="row"><strong>真实测试执行回放</strong>
+        <select id="runChoice" aria-label="选择测试、运行与场景"></select>
+        <select id="instance" aria-label="按重复调用实例查看" hidden></select></div>
+      <div id="notice" role="status"></div>
+      <div id="exampleInfo" hidden></div>
+      <details id="comparison" hidden open><summary>比较不同输入、命令输出与退出码</summary><div id="outputs"></div></details>
+      <div id="transport" hidden>
+        <div class="row">
+          <button id="prev">上一步</button><button id="play">播放</button><button id="next">下一步</button>
+          <input id="scrub" type="range" min="0" step="1" aria-label="跳到事件">
+          <span id="meter"></span>
+          <select id="keyLine" aria-label="跳到关键行"></select>
+        </div>
+        <button id="now" title="回到当前事件"></button>
+      </div>
+    </article>
+
+    <article id="staticSimPanel" hidden>
+      <div class="static-banner">静态路径推演 · 未实际运行（当前仓库无对应沙箱测试事件，以下按源码与条件分支推演，绝非真实测试执行）</div>
+      <div class="row">
+        <button type="button" id="staticSimPrev">◀ 上一步</button>
+        <span id="staticSimMeter" style="font-weight:650;color:#8a4b08"></span>
+        <button type="button" id="staticSimNext">下一步 ▶</button>
+        <button type="button" id="staticSimCond" hidden>跳到关键条件 ◆</button>
+        <button type="button" id="staticSimReset">重置</button>
+      </div>
+      <div id="staticSimInfo"></div>
+      <div id="staticSimBranch" hidden></div>
+    </article>
+  </div>
+
+  <div class="right-col">
+    <article id="sourcePane">
+      <div class="row"><h2 id="name"></h2><button id="returnTo" disabled>← 返回上次位置</button></div>
+      <small id="position"></small><small id="context"></small>
+      <div id="summary" role="status"></div><div id="candidates"></div>
+      <select id="files" aria-label="快照文件"></select>
+      <pre id="code"></pre>
+      <details id="relationships"><summary>定义与静态调用关系</summary><div id="links"></div></details>
+    </article>
+  </div>
+</div>
+
+<article id="stage4" hidden>
+  <h2>④ 理解自测（将在 D3-C 接入）</h2>
+  <p>进入自测后将自动隐藏 AI 讲解与剧透区，引导你独立找回入口与关键判断、预测不同输入下的程序行为（支持回答“还缺某个条件”），并思考最小改动位置，最后与同版源码和测试客观核对。</p>
+  <div class="row">
+    <button type="button" id="stage4Back2">返回 ② 源码地图与讲解</button>
+    <button type="button" id="stage4Back3">返回 ③ 动态回放 / 推演</button>
+  </div>
+</article>
+
+<div id="advancedTools" hidden>
+  <details id="overview">
+    <summary><span id="progress" role="status"></span>进阶 · 静态概览、目录与分析范围</summary>
+    <button id="purpose" hidden></button><div id="stats"></div>
+    <details><summary>项目目录、入口与分析范围</summary>
+      <div id="directories"></div><div id="components"></div><div id="entries"></div><pre id="manifest"></pre>
+    </details>
+    <details id="warn"><summary></summary><pre></pre></details>
+  </details>
+  <article id="reader"><details id="qa"><summary>进阶 · AI 自由追问与模型对照（完整 JSON 预览）</summary>
+    <small id="qaState" role="status">离线报告可查源码与回放。请在本机服务中打开报告使用问答。</small>
+    <div id="qaControls" hidden>
+      <div class="row">阅读方式<select id="qaMode" aria-label="阅读方式">
+        <option value="explain">跨文件解释</option><option value="compare">对照候选入口</option>
+        <option value="selection">仅问源码选区</option></select>
+        <label id="pinLabel"><input type="checkbox" id="pinSource" style="width:auto"> 包含当前选区</label></div>
+      <label id="featureLabel" hidden><input type="checkbox" id="pinFeature" style="width:auto"> 优先查当前功能 <span id="pinnedTrigger"></span></label>
+      <div id="candidateBox" hidden><small>可选 1–5 项，留空按问题检索。少于两项时会补充项目入口或高频出处供比较。</small>
+        <select multiple size="4" id="qaCandidates" aria-label="指定候选入口"></select></div>
+      <div id="sourceBox" class="row"><button id="useLine">取当前行及前后两行</button><strong id="qaFile"></strong>
+        <label>从 <input id="fromLine" type="number" min="1"></label>
+        <label>到 <input id="toLine" type="number" min="1"> 行</label></div>
+      <small>也可以在上方源码中拖选连续行。每次最多 80 行，按整次运行查证，忽略播放器的实例筛选。</small>
+      <div class="row">运行 A<select id="runA" aria-label="问答运行 A"></select>
+        对照 B<select id="runB" aria-label="问答运行 B"></select>
+        <select id="runC" aria-label="问答运行 C"></select></div>
+      <textarea id="askText" rows="2" maxlength="800" aria-label="向模型提问" placeholder="例如，为什么两次都进入帮助回调，只有一次提前退出？"></textarea>
+      <div class="row"><select id="model" aria-label="模型配置"></select>
+        <button id="preview">预览发送内容</button><button id="ask" class="primary" disabled>确认发送</button></div>
+      <small>仅发送预览资料与固定指令。一次问答最多调用 3 次，可能计费。新增证据需单独确认。历史回答仅在本页保留。</small>
+      <small id="qaBudget"></small><button id="declineExtra" hidden>不发送新增资料，保留已有回答</button>
+      <pre id="payload" hidden></pre></div>
+    <div id="answers"></div></details></article>
+  <aside>
+    <nav><button data-view="route">功能路线</button><button data-view="search">源码检索</button><button data-view="trace">运行事件</button></nav>
+    <div id="route">
+      <strong id="title">从上方选择一个功能</strong><small id="intro">阅读顺序仅供定位，点击步骤可查原文。</small>
+      <div id="guide" class="row" hidden><button id="reverse">从结果倒查</button><button id="branches">展开分支与引用</button></div>
+      <div id="steps"></div>
+      <details id="more" hidden><summary>展开中间引用、参数和测试断言</summary><div id="extra"></div></details>
+      <details id="observed" hidden><summary>本次实际调用链</summary><div id="chain"></div></details>
+      <div id="gaps"></div>
+      <details id="refs" hidden><summary>触发词的其他出处</summary><div id="evidence"></div></details>
+    </div>
+    <div id="search" hidden><input id="filter" placeholder="搜索函数、路径或全文" aria-label="搜索函数、路径或全文"><div id="list"></div></div>
+    <div id="trace" hidden><small id="traceHeading"></small><div id="events"></div></div>
+  </aside>
+  <article id="checks" hidden><strong id="goal"></strong><div id="results"></div><small id="checkNote" role="status"></small></article>
+  <article id="run"><strong id="status"></strong><div id="test"></div><small id="reason"></small>
+    <details><summary>运行环境、快照与采集范围</summary><pre id="env"></pre></details></article>
+</div>
 </main>
 <script>
 const g=JSON.parse(__DATA__);

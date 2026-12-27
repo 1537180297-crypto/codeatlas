@@ -163,6 +163,9 @@ function openGuideRef(ref){
     if($('aiGuideState')) $('aiGuideState').textContent='引用与当前快照不符，已阻止跳转。';
     return false;
   }
+  if(typeof CodeAtlasMap!=='undefined' && CodeAtlasMap.getState && CodeAtlasMap.getState().step===1){
+    CodeAtlasMap.goStep(2);
+  }
   if(ref.seq!=null){
     openEvidence(ref);
     return true;
@@ -177,7 +180,7 @@ function openGuideRef(ref){
   }else{
     show({name:ref.file,file:ref.file,line:null,reason:'空文件'},null);
   }
-  $('name').scrollIntoView({block:'start'});
+  if(typeof CodeAtlasMap==='undefined') $('name').scrollIntoView({block:'start'});
   return true;
 }
 
@@ -200,13 +203,22 @@ function renderGuideDoc(doc,activeFeatureKey,onSelectFeature){
   const pText=document.createElement('span');
   pText.textContent=doc.purpose?.summary||'';
   purpose.append(pText);
-  for(const ref of doc.purpose?.refs||[]){
-    const b=document.createElement('button');
-    b.type='button';
-    b.textContent=(ref.key||'')+' · '+ref.file.split('/').at(-1)+(ref.line?':'+ref.line:'');
-    b.title=ref.file;
-    b.onclick=()=>openGuideRef(ref);
-    purpose.append(b);
+  const pRefs=doc.purpose?.refs||[];
+  if(pRefs.length){
+    const det=document.createElement('details');
+    det.className='purpose-refs';
+    const sum=document.createElement('summary');
+    sum.textContent=`依据来源（${pRefs.length} 处）`;
+    det.append(sum);
+    for(const ref of pRefs){
+      const b=document.createElement('button');
+      b.type='button';
+      b.textContent=(ref.key||'')+' · '+ref.file.split('/').at(-1)+(ref.line?':'+ref.line:'');
+      b.title=ref.file;
+      b.onclick=()=>openGuideRef(ref);
+      det.append(b);
+    }
+    purpose.append(det);
   }
 
   const mods=$('aiGuideModules');
@@ -214,22 +226,26 @@ function renderGuideDoc(doc,activeFeatureKey,onSelectFeature){
   for(const m of doc.modules||[]){
     const b=document.createElement('button');
     b.type='button';
-    b.title=(m.files||[]).join('\n');
+    b.title=(m.summary?m.summary+'\n':'')+(m.files||[]).join('\n');
     const title=document.createElement('strong');
-    title.textContent=m.name+' ';
+    title.textContent=m.name;
     const sub=document.createElement('small');
-    sub.textContent=(m.path||m.entry_file)+' · '+m.summary;
+    sub.textContent=(m.path||m.entry_file||'').split('/').slice(-2).join('/');
     b.append(title,sub);
     b.onclick=()=>openGuideRef(m.entry_ref||{snapshot_id:doc.snapshot_id,file:m.entry_file,line:null});
     mods.append(b);
   }
 
+  const cachedFeatureKeys=new Set(
+    (typeof g!=='undefined' ? validCachedWalkthroughs(g) : []).map(item=>item.doc.feature_key)
+  );
   const cards=$('aiGuideCards');
   cards.replaceChildren();
   for(const bf of doc.business_features||[]){
+    const hasCache=cachedFeatureKeys.has(bf.feature_key);
     const card=document.createElement('button');
     card.type='button';
-    card.className='bf-card'+(bf.feature_key===activeFeatureKey?' active':'');
+    card.className='bf-card'+(hasCache?' ready':'')+(bf.feature_key===activeFeatureKey?' active':'');
     card.dataset.bfKey=bf.feature_key;
     const h=document.createElement('strong');
     h.textContent=bf.name;
@@ -238,8 +254,11 @@ function renderGuideDoc(doc,activeFeatureKey,onSelectFeature){
     const meta=document.createElement('small');
     const anchor=bf.anchor;
     const loc=anchor?(anchor.file.split('/').at(-1)+(anchor.line?':'+anchor.line:'')+(anchor.anchor_level==='file'?'（文件级入口）':'')):'';
-    meta.textContent=[loc,(bf.entry_files||[]).length+' 个关联文件',(bf.keywords||[]).slice(0,3).join(' / ')].filter(Boolean).join(' · ');
-    card.append(h,desc,meta);
+    meta.textContent=[loc,(bf.entry_files||[]).length+' 个关联文件'].filter(Boolean).join(' · ');
+    const badge=document.createElement('span');
+    badge.className='bf-status'+(hasCache?' ready':'');
+    badge.textContent=hasCache?'★ 已有讲解 · 进入学习':(online?'点击开始学习 →':'查看源码入口 →');
+    card.append(h,desc,meta,badge);
     card.onclick=()=>onSelectFeature(bf);
     cards.append(card);
   }
@@ -254,7 +273,7 @@ function renderGuideDoc(doc,activeFeatureKey,onSelectFeature){
   }
 }
 
-function renderWalkthroughDoc(doc){
+function renderWalkthroughDoc(doc,mapOpts){
   const body=$('walkthroughBody');
   body.replaceChildren();
   if(!doc) return;
@@ -347,6 +366,9 @@ function renderWalkthroughDoc(doc){
     unk.textContent='未知与边界说明：'+doc.unknowns.join('；');
     body.append(unk);
   }
+  if(typeof CodeAtlasMap!=='undefined'){
+    CodeAtlasMap.setWalkthrough(doc,mapOpts||{autoJump:false});
+  }
 }
 
 async function initGuide(){
@@ -354,7 +376,7 @@ async function initGuide(){
   let profilesList=[], activeProfile='', activeGuide=null, activeFeatureKey='', activeWalk=null;
   let pendingGuide=null, pendingWalk=null;
   let guidePreviewSeq=0, guideViewSeq=0, walkPreviewSeq=0, walkViewSeq=0;
-  let guidePreviewInflight=false, walkPreviewInflight=false, guideBusy=false, walkBusy=false;
+  let walkPreviewInflight=false, guideBusy=false, walkBusy=false;
   let savingNow=false, reexportNow=false;
   let activeWalkTarget=null;
 
@@ -381,7 +403,6 @@ async function initGuide(){
   }
   function invalidateGuidePreview(){
     guidePreviewSeq++;
-    guidePreviewInflight=false;
     clearGuideConfirm();
   }
   function clearWalkConfirm(){
@@ -430,6 +451,7 @@ async function initGuide(){
     $('walkthroughMeta').textContent='';
     $('walkthroughBody').replaceChildren();
     $('walkthroughRegen').hidden=true;
+    if(typeof CodeAtlasMap!=='undefined') CodeAtlasMap.setWalkthrough(null,{autoJump:false});
     refreshSavedWalkthroughPills();
     syncPersistenceButtons();
   }
@@ -452,7 +474,7 @@ async function initGuide(){
         activeFeatureKey=item.doc.feature_key||'';
         activeWalkTarget=targetFromWalkthroughDoc(item.doc,g,activeGuide?.profile||activeProfile,profilesList);
         renderGuideDoc(activeGuide,activeFeatureKey,onSelectBusinessFeature);
-        renderWalkthroughDoc(activeWalk);
+        renderWalkthroughDoc(activeWalk,{autoJump:true,jumpFirst:true});
         walkState.textContent=item.doc.cached===false && item.doc.save_token
           ?(item.doc.cache_warning||'当前回答仅保存在内存中，可点击上方「保存当前回答到本地」落盘。')
           :'';
@@ -503,14 +525,12 @@ async function initGuide(){
     invalidateGuidePreview();
     const pSeq=++guidePreviewSeq;
     const vSeq=++guideViewSeq;
-    guidePreviewInflight=true;
     guideState.textContent='正在本机整理项目摘要…';
     try{
       const payload={snapshot_id:g.snapshot_id,mode:'guide',profile:prof.id};
       const res=await fetch('preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const result=await readReply(res);
       if(pSeq!==guidePreviewSeq || vSeq!==guideViewSeq || prof.id!==activeProfile || payload.snapshot_id!==g.snapshot_id) return;
-      guidePreviewInflight=false;
       pendingGuide={payload,stamp:result.stamp,profile:prof};
       $('aiGuideConfirmText').textContent=confirmBarText(result.summary)+' · 缓存至本地报告';
       $('aiGuideRaw').textContent=JSON.stringify(JSON.parse(result.content),null,2);
@@ -519,7 +539,6 @@ async function initGuide(){
       guideState.textContent=prof.configured?'请确认后生成项目导览；点击「查看发送明细」可核对实际发送摘要。':'当前模型未配置密钥，仅可查看发送明细。';
     }catch(err){
       if(pSeq!==guidePreviewSeq) return;
-      guidePreviewInflight=false;
       guideState.textContent=(err.message||'预览项目导览失败')+'。可继续使用下方静态概览。';
     }
   }
@@ -534,7 +553,6 @@ async function initGuide(){
     }
     pendingGuide=null;
     guidePreviewSeq++;
-    guidePreviewInflight=false;
     const vSeq=++guideViewSeq;
     guideBusy=true;
     $('aiGuideApprove').disabled=true;
@@ -572,6 +590,7 @@ async function initGuide(){
     const vSeq=++walkViewSeq;
     activeWalkTarget=target;
     $('walkthroughPanel').hidden=false;
+    if(typeof CodeAtlasMap!=='undefined') CodeAtlasMap.goStep(2);
     if(target.kind==='bf'){
       activeFeatureKey=target.feature_key;
     }else{
@@ -585,17 +604,21 @@ async function initGuide(){
         if(hit){
           activeWalk=hit.doc;
           activeWalkTarget=targetFromWalkthroughDoc(hit.doc,g,target.guide_profile,profilesList);
-          renderWalkthroughDoc(activeWalk);
+          renderWalkthroughDoc(activeWalk,{autoJump:true,jumpFirst:true});
           walkState.textContent='离线模式：已加载报告内缓存的逐步讲解。';
           refreshSavedWalkthroughPills();
           syncPersistenceButtons();
-          $('walkthroughPanel').scrollIntoView({block:'nearest'});
+          if(typeof CodeAtlasMap==='undefined') $('walkthroughPanel').scrollIntoView({block:'nearest'});
           return;
         }
       }
       activeWalkTarget=null;
       clearWalkthroughView('暂无缓存 · '+(target.name||target.question||''));
-      walkState.textContent='离线模式：当前功能暂无缓存讲解，可点击已缓存卡片或查看下方源码。';
+      if(target.anchor && openGuideRef(target.anchor)){
+        walkState.textContent='离线模式：当前功能暂无缓存讲解，已定位到入口源码。';
+      }else{
+        walkState.textContent='离线模式：当前功能暂无缓存讲解，可点击已缓存卡片或查看右侧源码。';
+      }
       return;
     }
 
@@ -619,7 +642,7 @@ async function initGuide(){
     const runSig=currentRunSignature();
     walkPreviewInflight=true;
     walkState.textContent='正在本机定位关键源码与关联运行…';
-    $('walkthroughPanel').scrollIntoView({block:'nearest'});
+    if(typeof CodeAtlasMap==='undefined') $('walkthroughPanel').scrollIntoView({block:'nearest'});
     try{
       const payload={snapshot_id:g.snapshot_id,mode:'walkthrough',profile:prof.id};
       if(target.kind==='bf'){
@@ -648,7 +671,7 @@ async function initGuide(){
       if(!forceRegen && isMatchingWalkthroughCache(cachedDoc,result,prof,g.snapshot_id,g,profilesList)){
         activeWalk=cachedDoc;
         activeWalkTarget=targetFromWalkthroughDoc(cachedDoc,g,target.guide_profile||activeGuide?.profile||activeProfile,profilesList);
-        renderWalkthroughDoc(activeWalk);
+        renderWalkthroughDoc(activeWalk,{autoJump:true,jumpFirst:true});
         walkState.textContent=cachedDoc.cached===false && cachedDoc.save_token
           ?'已命中内存中的同条件回答，可点击上方按钮保存至本地报告。'
           :'已命中同条件本地缓存，无需重复调用模型。';
@@ -708,7 +731,7 @@ async function initGuide(){
         activeFeatureKey=result.feature_key?.startsWith('bf_')?result.feature_key:'';
         activeWalkTarget=targetFromWalkthroughDoc(result,g,target.guide_profile||activeGuide?.profile||activeProfile,profilesList);
         renderGuideDoc(activeGuide,activeFeatureKey,onSelectBusinessFeature);
-        renderWalkthroughDoc(activeWalk);
+        renderWalkthroughDoc(activeWalk,{autoJump:true,jumpFirst:true});
         $('walkthroughRegen').hidden=!selectedProfileObj()?.configured;
         walkState.textContent=result.cache_warning||'逐步讲解已生成并缓存到本地报告（离线可读）。';
       }
@@ -727,7 +750,8 @@ async function initGuide(){
   function onSelectBusinessFeature(bf){
     return requestWalkthroughPreview({
       kind:'bf',feature_key:bf.feature_key,name:bf.name,
-      guide_profile:activeGuide?.profile||activeProfile
+      guide_profile:activeGuide?.profile||activeProfile,
+      anchor:bf.anchor||null,
     },false);
   }
 
@@ -746,7 +770,13 @@ async function initGuide(){
     raw.hidden=!raw.hidden;
     $('walkthroughToggleRaw').textContent=raw.hidden?'查看发送明细 ▾':'收起发送明细 ▴';
   };
-  $('walkthroughClose').onclick=()=>{invalidateWalkPreview();walkViewSeq++;$('walkthroughPanel').hidden=true;syncPersistenceButtons()};
+  $('walkthroughClose').onclick=()=>{
+    invalidateWalkPreview();
+    walkViewSeq++;
+    $('walkthroughPanel').hidden=true;
+    if(typeof CodeAtlasMap!=='undefined') CodeAtlasMap.goStep(1);
+    syncPersistenceButtons();
+  };
   $('walkthroughRegen').onclick=()=>{
     if(activeWalkTarget) return requestWalkthroughPreview(activeWalkTarget,true);
   };

@@ -161,6 +161,7 @@ function remember(){
   if(!position) return;
   trail.push({position,pin,view,current,runId:run?.run_id,scene:run?.scenario_id,
     range:activeRange,cursor,checked,reversed,expanded,question:query,
+    mapState:typeof CodeAtlasMap!=='undefined'?CodeAtlasMap.getState():null,
     filter:$('filter').value,top:code.scrollTop,left:code.scrollLeft,scroll:window.scrollY,
     panels:['steps','events','list','links','matches'].map(id=>[$(id).scrollTop,$(id).scrollLeft]),
     details:[...document.querySelectorAll('details')].map(el=>el.open)});
@@ -260,6 +261,7 @@ function seek(i,save=true){
   $('keyLine').value=String(i);
   if($('keyLine').selectedIndex<0) $('keyLine').value='';
   display(index.get(e.node)||e,e.line,null,true);
+  if(typeof CodeAtlasMap!=='undefined') CodeAtlasMap.setPlayback(run,events,cursor);
   if(i===events.length-1) pause();
 }
 $('prev').onclick=()=>seek(cursor-1);
@@ -389,6 +391,7 @@ function selectRun(i,range=''){
   compare();
   if(current) renderRoute();
   else keyLines();
+  if(typeof CodeAtlasMap!=='undefined') CodeAtlasMap.setPlayback(run,events,cursor);
 }
 function focusRun(){
   const ex=exampleFor(run);
@@ -557,6 +560,7 @@ async function choose(f,fromForm=false){
   checked = f.target ? '仅核对已有证据。离线、本地或停用隔离时不会补选。' : '缺少目标行，未补选。';
   const existing = g.runs.findIndex(r=>hit(r,f.target));
   if(!exampleFor(run) && existing>=0 && (run!==g.runs[existing] || activeRange)) selectRun(existing);
+  if(typeof CodeAtlasMap!=='undefined') CodeAtlasMap.revealSource?.(true);
   renderRoute();
   startFeature();
   const original=position;
@@ -628,7 +632,10 @@ function find(submit=false){
       (raw?'未找到对应行为，已转到原文检索。':'缺少可用的行为材料，可按文件、定义或原文查找。');
     $('filter').value=raw;
     search();
-    if(submit) tab('search');
+    if(submit){
+      tab('search');
+      if(typeof CodeAtlasMap!=='undefined') CodeAtlasMap.revealSource?.(true);
+    }
     return;
   }
   $('hint').textContent = (g.overview?.purpose?'':'未找到 README 用途说明。')+
@@ -675,6 +682,7 @@ $('returnTo').onclick=()=>{
   if(events.length) seek(Math.max(saved.cursor,0),false);
   const p=saved.position;
   display(p.n,p.line,p.site,p.following);
+  if(saved.mapState && typeof CodeAtlasMap!=='undefined') CodeAtlasMap.restoreState(saved.mapState);
   document.querySelectorAll('details').forEach((el,j)=>el.open=saved.details[j]);
   code.scrollTop=saved.top;
   code.scrollLeft=saved.left;
@@ -735,4 +743,8 @@ if(run?.example){
   }
 }
 focusRun();
+if(typeof window!=='undefined') window.__atlasPlayback = () => ({
+  run, events, cursor,
+  sync: (save=false) => { if(events.length && cursor>=0) seek(cursor,save); else focusRun(); },
+});
 if(online && g.pending) waitForRun();
